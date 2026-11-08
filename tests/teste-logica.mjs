@@ -7,7 +7,7 @@ import { lerExtrato, csvParaObjetos } from '../js/parsers.js';
 import { criarClassificador, chaveDescricao, paraLinhasPlanilha, regrasAPartirDe, propagarDecisao } from '../js/classifier.js';
 import { normalizarDespesa, normalizarReceita } from '../js/model.js';
 import { montarFixas, fixasParaLinhas } from '../js/fixas.js';
-import { parseValor, parseMesRef } from '../js/util.js';
+import { parseValor, parseMesRef, lerParcela } from '../js/util.js';
 import { analisarFinancas, valorFuturo, taxaReal, cenario } from '../js/financas.js';
 import { parcelasDaMesmaCompra, nomeDaParcela, mesmaDespesa, lancamentosSeguintes, inferirRecorrencia, previsao } from '../js/analise.js';
 
@@ -47,6 +47,20 @@ teste('Reembolso abate gasto (não é renda); salário vai para a pessoa; financ
   // sem juros nem inflação, o patrimônio cresce exatamente a sobra de cada mês
   const pts = cenario({ ...a, taxaAnual: 0, inflacao: 0 }, { meses: 3 });
   assert.deepEqual(pts.map(Math.round), [0, 4900, 9800, 14700]);
+});
+
+console.log('parcelas digitadas');
+teste('Parcela atual/total e conta do mês parcelada', () => {
+  assert.deepEqual(lerParcela('3/10'), { k: 3, n: 10 });
+  assert.deepEqual(lerParcela('3 de 10'), { k: 3, n: 10 });
+  assert.equal(lerParcela('11/10'), null);
+  assert.equal(lerParcela(''), null);
+  const fixas = { despesas: [{ nome: 'Seguro Moto Cartao Porto', forma: 'CRÉDITO PARCELADO', parcelas: '3/10', valor: '197,46', tipo: 'MOTO', instituicao: 'PORTO', vencimento: '10/11/2026', status: 'A PAGAR', incluir: true, serie: 'SEGURO MOTO' }], receitas: [] };
+  const [l] = fixasParaLinhas(fixas, '2026-11').despesas;
+  assert.equal(l.NOME_DESPESA, 'Seguro Moto Cartao Porto - Parcela 3/10');
+  assert.equal(l.PARCELAS, '3/10');
+  const [b] = fixasParaLinhas({ ...fixas, despesas: [{ ...fixas.despesas[0], nome: 'Condomínio', forma: 'BOLETO', parcelas: '1/1' }] }, '2026-11').despesas;
+  assert.deepEqual([b.NOME_DESPESA, b.PARCELAS], ['Condomínio', '1/1']);
 });
 
 console.log('util');

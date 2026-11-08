@@ -135,7 +135,22 @@ export function parseParcela(texto) {
   return m ? { k: +m[1], n: +m[2] } : null;
 }
 
-export const RX_PARCELA = /\s*-?\s*Parcela\s+(\d+)\s*\/\s*(\d+)/i;
+// Parcela digitada pela pessoa ("3/10" ou "3 de 10"): { k, n } válido ou null
+export function lerParcela(texto) {
+  const m = String(texto || '').trim().match(/^(\d{1,3})\s*(?:\/|de)\s*(\d{1,3})$/i);
+  if (!m) return null;
+  const k = +m[1];
+  const n = +m[2];
+  return k >= 1 && n >= 1 && k <= n ? { k, n } : null;
+}
+
+// Nome com o sufixo "- Parcela k/n" (troca o que já existir)
+export function comParcela(nome, k, n) {
+  const base = String(nome || '').replace(RX_PARCELA, '').replace(/\s+-\s*$/, '').trim();
+  return `${base} - Parcela ${k}/${n}`;
+}
+
+export const RX_PARCELA =/\s*-?\s*Parcela\s+(\d+)\s*\/\s*(\d+)/i;
 
 export function hashTexto(texto) {
   // FNV-1a 32 bits, suficiente para gerar IDs estáveis de importação

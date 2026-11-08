@@ -1,13 +1,13 @@
 // Tela principal: visão do mês.
 
-import { moeda, pct, nomeMes, somarMeses, MESES, MESES_LONGOS, escapeHtml, rotulo, mesAtual, RX_PARCELA, parseValor, arred, rotuloPeriodo, mesRefBR, formatarDescricao } from './util.js';
+import { moeda, pct, nomeMes, somarMeses, MESES, MESES_LONGOS, escapeHtml, rotulo, mesAtual, RX_PARCELA, parseValor, arred, rotuloPeriodo, mesRefBR, formatarDescricao, lerParcela, comParcela } from './util.js';
 import { totaisMes, serieMeses, porTipo, fixoVariavel, contasAPagar, parcelamentos, maioresGastos, qualidade, tipoDe, mesmaDespesa, lancamentosSeguintes, nomeDaParcela, periodoAnterior, FILTROS, filtrarDespesas, mesesDoAno, somarPor, receitasDoAno, coresDosTipos, segmentosPorTipo, OUTROS } from './analise.js';
 import { sparkline, linhasSuaves, rosca, aneis } from './graficos.js';
 import { serieDe } from './fixas.js';
 import { graficoColunas, responsivo, legenda, linhaTooltip, mostrarTooltip, esconderTooltip, toast, $, $$, cabecalho, ordenar, ligarOrdenacao, dataOrdenavel } from './ui.js';
 import { backendConfigurado, enviar, config } from './api.js';
 import { valoresUsados, regraParaLinha } from './model.js';
-import { chaveDescricao, ehMarketplace } from './classifier.js';
+import { chaveDescricao, ehMarketplace, FORMAS } from './classifier.js';
 
 const COR_R = 'var(--receita)';
 // Análise mensal das receitas: a renda do trabalho de cada pessoa (salário, férias, 13º, PLR, bônus, hora extra…),
@@ -827,6 +827,14 @@ function linhaDespesa(d, editavel) {
 
 // Edição: a linha continua visível e um painel abre logo abaixo, com espaço próprio para os campos
 // (não corta em telas menores e, no celular, dá acesso às colunas que ficam escondidas)
+// Parcela de uma despesa: o "Parcela k/n" do nome vale mais que a coluna PARCELAS (como em analise.js)
+function parcelaDaDespesa(d) {
+  const m = d.nome.match(RX_PARCELA);
+  return m ? { k: +m[1], n: +m[2] } : lerParcela(d.parcelas);
+}
+const ehParcelada = (forma, d) => rotulo(forma).includes('PARCELADO') || (parcelaDaDespesa(d)?.n || 1) > 1;
+const mesesEntre = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7));
+
 function linhaEmEdicao(d) {
   const tipos = ctxTabela.tipos;
   const despesas = ctxTabela.app.estado.dados.despesas;
@@ -837,7 +845,7 @@ function linhaEmEdicao(d) {
     return `${atual ? '' : '<option value="">—</option>'}${SELETORES[campo].opcoes.map(([v, r]) => `<option value="${escapeHtml(v)}" ${rotulo(v) === atual ? 'selected' : ''}>${r}</option>`).join('')}`;
   };
   const alcance = iguais > 0
-    ? `<div class="edicao-alcance">Nome, tipo, categoria e recorrência: este e mais <b>${iguais}</b> lançamento(s) igual(is). Valor: este${seguintes ? ` e os <b>${seguintes}</b> seguinte(s)` : ''}. Status: só este.
+    ? `<div class="edicao-alcance">Nome, tipo, forma, categoria e recorrência: este e mais <b>${iguais}</b> lançamento(s) igual(is). Valor e parcela: este${seguintes ? ` e os <b>${seguintes}</b> seguinte(s)` : ''}. Status: só este.
         <label><input type="checkbox" id="edit-so"> Só neste lançamento</label></div>`
     : '';
   return `${linhaDespesa(d, true).replace('<tr>', '<tr class="em-edicao">')}
@@ -850,6 +858,9 @@ function linhaEmEdicao(d) {
         <label class="campo">Categoria<select class="select select-sm" id="edit-categoria">${opcoes('categoria')}</select></label>
         <label class="campo">Recorrência<select class="select select-sm" id="edit-recorrencia">${opcoes('recorrencia')}</select></label>
         <label class="campo">Status<select class="select select-sm" id="edit-status">${opcoes('status')}</select></label>
+        <label class="campo">Forma<select class="select select-sm" id="edit-forma">${[...new Set([d.forma, ...FORMAS].filter(Boolean))].map((f) => `<option ${f === d.forma ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('')}</select></label>
+        <label class="campo" id="edit-parcela-campo" ${ehParcelada(d.forma, d) ? '' : 'hidden'}>Parcela<input class="input input-sm num" id="edit-parcela" placeholder="ex.: 3/10" value="${parcelaDaDespesa(d) && parcelaDaDespesa(d).n > 1 ? `${parcelaDaDespesa(d).k}/${parcelaDaDespesa(d).n}` : ''}">
+          <span class="dica">Atual / total. Antecipou? Corrija aqui.</span></label>
       </div>
       <div class="edicao-rodape">${alcance}<div class="edicao-acoes"><button class="btn btn-sm" id="edit-cancelar">Cancelar</button><button class="btn btn-sm btn-primario" id="edit-salvar">Salvar</button></div></div>
     </td></tr>`;
@@ -871,6 +882,7 @@ function ligarEdicao(el, t, linhas) {
     editando = null;
     renderTabela(el, t);
   };
+  $('#edit-forma', el).addEventListener('change', (e) => ($('#edit-parcela-campo', el).hidden = !ehParcelada(e.target.value, d)));
   const salvar = async () => {
     const nome = formatarDescricao($('#edit-nome', el).value);
     const tipo = $('#edit-tipo', el).value;
@@ -878,8 +890,19 @@ function ligarEdicao(el, t, linhas) {
     const categoria = $('#edit-categoria', el).value;
     const recorrencia = $('#edit-recorrencia', el).value;
     const status = $('#edit-status', el).value;
+    const forma = $('#edit-forma', el).value;
+    const textoParcela = $('#edit-parcela', el).value.trim();
+    const parcela = lerParcela(textoParcela);
+    const parcelaAtual = parcelaDaDespesa(d);
+    if (ehParcelada(forma, d) && (textoParcela || rotulo(forma).includes('PARCELADO')) && !parcela) {
+      toast('Informe a parcela como atual/total, por exemplo 3/10', 'erro', 6000);
+      $('#edit-parcela', el).focus();
+      return;
+    }
     const so = $('#edit-so', el)?.checked;
     const mudou = {
+      forma: forma && forma !== d.forma,
+      parcela: Boolean(parcela) && ehParcelada(forma, d) && (!parcelaAtual || parcela.k !== parcelaAtual.k || parcela.n !== parcelaAtual.n),
       nome: nome && nome !== d.nome,
       tipo: tipo && tipo !== d.tipo,
       valor: $('#edit-valor', el).value.trim() !== '' && Math.abs(valor - d.valor) > 0.004,
@@ -905,8 +928,21 @@ function ligarEdicao(el, t, linhas) {
       if (mudou.tipo && tipo !== x.tipo) campos(x).TIPO = tipo;
       if (mudou.categoria && rotulo(categoria) !== rotulo(x.categoria)) campos(x).CATEGORIA = categoria;
       if (mudou.recorrencia && recorrencia !== x.recorrencia) campos(x).RECORRENCIA = recorrencia;
+      if (mudou.forma && forma !== x.forma) campos(x).FORMA_DE_PGTO = forma;
     }
     if (mudou.valor) for (const x of seguintes) if (Math.abs(x.valor - valor) > 0.004) campos(x).VALOR = valor;
+    // Parcela (ex.: parcelas antecipadas): este e os seguintes andam o mesmo tanto; o nome leva "- Parcela k/n"
+    if (mudou.parcela) {
+      for (const x of seguintes) {
+        const px = parcelaDaDespesa(x);
+        const passo = x === d ? 0 : px && parcelaAtual ? px.k - parcelaAtual.k : mesesEntre(d.mesRef, x.mesRef);
+        const k = Math.min(parcela.k + passo, parcela.n);
+        if (k < 1) continue;
+        campos(x).PARCELAS = `${k}/${parcela.n}`;
+        const nomeX = campos(x).NOME_DESPESA || x.nome;
+        if (RX_PARCELA.test(nomeX) || rotulo(forma).includes('PARCELADO')) campos(x).NOME_DESPESA = comParcela(nomeX, k, parcela.n);
+      }
+    }
     if (mudou.status) campos(d).STATUS = status;
     const alteracoes = [...porLinha].filter(([, c]) => Object.keys(c).length);
     if (!alteracoes.length) return cancelar();
@@ -929,6 +965,8 @@ function ligarEdicao(el, t, linhas) {
           categoria: c.CATEGORIA || x.categoria,
           recorrencia: c.RECORRENCIA || x.recorrencia,
           status: c.STATUS || x.status,
+          forma: c.FORMA_DE_PGTO || x.forma,
+          parcelas: c.PARCELAS || x.parcelas,
         });
       }
       editando = null;

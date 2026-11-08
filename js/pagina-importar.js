@@ -5,7 +5,7 @@ import { criarClassificador, propagarDecisao, regrasAPartirDe, paraLinhasPlanilh
 import { montarFixas, fixasParaLinhas, serieDe } from './fixas.js';
 import { parcelasDaMesmaCompra, nomeDaParcela } from './analise.js';
 import { valoresUsados, regraParaLinha } from './model.js';
-import { moeda, nomeMes, mesAtual, somarMeses, escapeHtml, parseValor, parseData, dataBR, arred, rotulo } from './util.js';
+import { moeda, nomeMes, mesAtual, somarMeses, escapeHtml, parseValor, parseData, dataBR, arred, rotulo, lerParcela } from './util.js';
 import { backendConfigurado, enviar, config, salvarRegrasLocais } from './api.js';
 import { toast, $, $$ } from './ui.js';
 
@@ -306,7 +306,16 @@ function passoFixas(el, app) {
       <button class="btn btn-primario" data-ir="2">Continuar →</button>
     </div>`;
 
-  for (const b of $$('[data-ir]', el)) b.addEventListener('click', () => irPara(+b.dataset.ir, app));
+  for (const b of $$('[data-ir]', el)) {
+    b.addEventListener('click', () => {
+      const semParcela = [...f.despesas.filter((x) => x.incluir && !x.jaLancado), ...imp.novasFixas.filter((x) => x.nome)].find((x) => precisaParcela(x) && !parcelaValida(x.parcelas));
+      if (+b.dataset.ir > 1 && semParcela) {
+        toast(`Informe a parcela de “${semParcela.nome}” (ex.: 3/10)`, 'erro', 6000);
+        return;
+      }
+      irPara(+b.dataset.ir, app);
+    });
+  }
   $('#add-fixa', el).addEventListener('click', () => {
     imp.novasFixas.push({ nome: '', tipo: '', forma: 'BOLETO', instituicao: 'NUBANK', valor: '', vencimento: dataBR({ ano: +imp.mesFixas.slice(0, 4), mes: +imp.mesFixas.slice(5), dia: 10 }), status: 'A PAGAR', parcelas: '1/1', incluir: true });
     app.renderizar();
@@ -334,6 +343,13 @@ function ligarLista(el, seletor, obter) {
         const c = campo.dataset.campo;
         item[c] = campo.type === 'checkbox' ? campo.checked : campo.value;
         if (c === 'incluir') linha.classList.toggle('desligada', !campo.checked);
+        if (c === 'forma') {
+          const parcela = $('[data-campo="parcelas"]', linha);
+          if (parcela) parcela.hidden = !precisaParcela(item);
+          if (!precisaParcela(item)) item.parcelas = '1/1';
+          else if (!parcelaValida(item.parcelas)) item.parcelas = '';
+        }
+        if (c === 'parcelas') campo.classList.toggle('falta', !parcelaValida(campo.value));
         salvarRascunho();
       });
     }
@@ -351,6 +367,15 @@ function segStatus(status, rotulos = ['A PAGAR', 'PAGO']) {
   return `<div class="seg" role="group" aria-label="Status">${rotulos.map((s) => `<button type="button" data-status="${s}" class="${rotulo(status) === s ? 'ativo' : ''}">${s === 'PAGO' ? 'Pago' : 'A pagar'}</button>`).join('')}</div>`;
 }
 
+// Parcelado: precisa dizer em que parcela está (e dá para corrigir quando parcelas foram antecipadas)
+const precisaParcela = (x) => rotulo(x.forma).includes('PARCELADO') || (lerParcela(x.parcelas)?.n || 1) > 1;
+const parcelaValida = (texto) => (lerParcela(texto)?.n || 0) > 1; // parcelado em 1x não é parcelado
+const campoParcela = (x) => {
+  const p = lerParcela(x.parcelas);
+  const valor = p && p.n > 1 ? `${p.k}/${p.n}` : '';
+  return `<input class="input input-sm num ${valor ? '' : 'falta'}" data-campo="parcelas" placeholder="Parcela (3/10)" value="${valor}" aria-label="Parcela" title="Parcela atual / total. Antecipou parcelas? Corrija aqui." ${precisaParcela(x) ? '' : 'hidden'}>`;
+};
+
 function valorCampo(v) {
   return typeof v === 'number' ? v.toFixed(2).replace('.', ',') : escapeHtml(v);
 }
@@ -364,8 +389,9 @@ function linhaFixa(x, i) {
       : `último: ${moeda(x.valorAnterior)} em ${nomeMes(x.mesAnterior, false)}`;
   return `<div class="fixa ${x.incluir ? '' : 'desligada'}" data-fixa="${i}">
     <input type="checkbox" data-campo="incluir" ${x.incluir ? 'checked' : ''} ${x.jaLancado ? 'disabled' : ''} aria-label="Incluir ${escapeHtml(x.nome)}">
-    <div class="fixa-info"><div>${escapeHtml(x.nome)}${x.parcelas !== '1/1' ? ` <span class="muted small">${escapeHtml(x.parcelas)}</span>` : ''}</div>
-      <div class="small">${escapeHtml(x.tipo)} · ${escapeHtml(x.forma)} · ${escapeHtml(x.instituicao)} · ${info}${variou ? ' · <b>valor mudou</b>' : ''}</div></div>
+    <div class="fixa-info"><div>${escapeHtml(x.nome.replace(/\s*-?\s*Parcela\s+\d+\s*\/\s*\d+/i, ''))}</div>
+      <div class="small">${escapeHtml(x.tipo)} · ${escapeHtml(x.forma)} · ${escapeHtml(x.instituicao)} · ${info}${variou ? ' · <b>valor mudou</b>' : ''}</div>
+      ${precisaParcela(x) && !x.jaLancado ? `<div class="fixa-parcela small">Parcela ${campoParcela(x)}</div>` : x.parcelas !== '1/1' ? `<div class="small muted">Parcela ${escapeHtml(x.parcelas)}</div>` : ''}</div>
     <input class="input input-sm num" data-campo="valor" inputmode="decimal" value="${valorCampo(x.valor)}" aria-label="Valor">
     <input class="input input-sm num" data-campo="vencimento" value="${escapeHtml(x.vencimento)}" aria-label="Vencimento">
     ${segStatus(x.status)}
@@ -375,11 +401,12 @@ function linhaFixa(x, i) {
 function linhaNovaFixa(x, i, tipos) {
   return `<div class="fixa" data-nfixa="${i}">
     <button class="btn btn-ghost btn-icone btn-sm" data-remover-nova="${i}" aria-label="Remover">✕</button>
-    <div style="display:grid;gap:6px;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr))">
+    <div style="display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">
       <input class="input input-sm" data-campo="nome" placeholder="Nome da conta" value="${escapeHtml(x.nome)}">
       <select class="select select-sm" data-campo="tipo"><option value="">Tipo…</option>${tipos.map((t) => `<option ${t === x.tipo ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}</select>
       <select class="select select-sm" data-campo="forma">${FORMAS.map((t) => `<option ${t === x.forma ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <select class="select select-sm" data-campo="instituicao">${INSTITUICOES.map((t) => `<option ${t === x.instituicao ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      ${campoParcela(x)}
     </div>
     <input class="input input-sm num" data-campo="valor" inputmode="decimal" placeholder="Valor" value="${escapeHtml(x.valor)}">
     <input class="input input-sm num" data-campo="vencimento" value="${escapeHtml(x.vencimento)}" aria-label="Vencimento">

@@ -1,6 +1,6 @@
 // Monta o checklist mensal de contas fixas (e receitas fixas) a partir do histórico da planilha.
 
-import { rotulo, parseData, dataBR, diasNoMes, parseParcela, RX_PARCELA, somarMeses, mesRefBR, arred, parseValor } from './util.js';
+import { rotulo, parseData, dataBR, diasNoMes, parseParcela, RX_PARCELA, somarMeses, mesRefBR, arred, parseValor, lerParcela, comParcela } from './util.js';
 
 const MESES_SEM_APARECER = 3; // série some do checklist se não aparece há mais de 3 meses
 
@@ -146,19 +146,26 @@ export function montarFixas({ despesas, receitas, mesAlvo, instituicaoCartao = '
   return { despesas: itensDespesa, receitas: itensReceita, viaCartao: [...new Set(viaCartao)].sort(), receitasViaExtrato: [...viaExtrato] };
 }
 
+// Parcelado no cartão leva "- Parcela k/n" no nome (é assim que vem na fatura e que a próxima parcela é reconhecida)
+function nomeComParcela(f) {
+  const p = lerParcela(f.parcelas);
+  if (!p || p.n <= 1) return f.nome;
+  return RX_PARCELA.test(f.nome) || rotulo(f.forma).includes('PARCELADO') ? comParcela(f.nome, p.k, p.n) : f.nome;
+}
+
 export function fixasParaLinhas(fixas, mesAlvo) {
   const mes = mesRefBR(mesAlvo);
   const despesas = fixas.despesas
     .filter((f) => f.incluir && !f.jaLancado)
     .map((f) => ({
-      NOME_DESPESA: f.nome,
+      NOME_DESPESA: nomeComParcela(f),
       VENCIMENTO: f.vencimento,
       VALOR: arred(parseValor(f.valor)),
       CATEGORIA: f.categoria || 'FIXO',
       RECORRENCIA: 'MENSAL',
       STATUS: f.status,
       FORMA_DE_PGTO: f.forma,
-      PARCELAS: f.parcelas,
+      PARCELAS: lerParcela(f.parcelas) ? `${lerParcela(f.parcelas).k}/${lerParcela(f.parcelas).n}` : '1/1',
       TIPO: f.tipo,
       INSTITUICAO_FINANCEIRA: f.instituicao,
       MES_DE_REFERENCIA: mes,

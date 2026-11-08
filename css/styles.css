@@ -759,3 +759,7 @@ code, .mono { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; f
   .an-op-valores { grid-column: 2; justify-items: start; text-align: left; }
   .an-controles, .an-sim { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* contas do mês: campo da parcela atual (parcelados) */
+.fixa-parcela { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--text-2); }
+.fixa-parcela .input { width: 90px; }

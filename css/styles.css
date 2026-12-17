@@ -564,6 +564,9 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
 .link-reembolso { background: none; border: 0; padding: 2px 0; color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .link-reembolso:hover { text-decoration: underline; }
 .chip-reembolso { display: inline-flex; align-items: center; gap: 6px; background: var(--good-soft); color: var(--good-text); border-radius: 999px; padding: 3px 4px 3px 10px; font-size: 12px; }
+.chip-divida { background: var(--warning-soft); color: var(--text); }
+.reembolso-form-emp { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr) auto; max-width: 900px; }
+@media (max-width: 640px) { .reembolso-form-emp { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .btn-x { border: 0; background: none; color: inherit; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 6px; border-radius: 999px; }
 .btn-x:hover { background: rgba(0, 0, 0, 0.12); }
 .reembolso-form { flex-basis: 100%; max-width: 760px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 8px; align-items: end; padding: 10px; background: var(--accent-soft); border-radius: var(--radius-sm); }

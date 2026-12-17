@@ -668,6 +668,7 @@ function linhaRevisao(l, i, ctx) {
     </select>
     ${campos}
     ${l.destino === 'DESPESA' && !travado && !l.excluir && l.valor > 0 ? `<div class="reembolso-linha">${blocoReembolso(l, i)}</div>` : ''}
+    ${l.destino === 'RECEITA' && !travado && !l.excluir ? `<div class="reembolso-linha">${blocoEmprestimoRecebido(l, i)}</div>` : ''}
   </div>`;
 }
 
@@ -702,6 +703,68 @@ function blocoReembolso(l, i) {
       <div class="reembolso-acoes"><button type="button" class="btn btn-sm" data-reemb-cancelar>Cancelar</button><button type="button" class="btn btn-sm btn-primario" data-reemb-add="${i}">Adicionar</button></div>
       <div class="small text-2" style="grid-column:1/-1">Compra total: <b class="num">${moeda(total)}</b>${p && p.n > 1 ? ` (${p.n} × ${moeda(l.valor)})` : ''}${jaDividido ? ` · já dividido: ${moeda(jaDividido)}` : ''}. A despesa entra inteira; o valor fica como <b>a receber</b> em Empréstimos → Me devem.</div>
     </div></div>`;
+}
+
+// ───────────── Receita que é empréstimo: dinheiro que entrou e vou ter que devolver ─────────────
+// A receita entra como "Empréstimo <Pessoa>" (não conta como renda) e, ao enviar, vira um "Eu devo" em Empréstimos.
+let emprestimoAberto = null;
+
+function textoJurosCurto(e) {
+  if (e.jurosTipo === 'PERCENTUAL') return `${String(e.juros).replace('.', ',')}% de juros`;
+  if (e.jurosTipo === 'PERCENTUAL_MES') return `${String(e.juros).replace('.', ',')}% ao mês`;
+  if (e.jurosTipo === 'VALOR') return `${moeda(e.juros)} de juros`;
+  return 'sem juros';
+}
+
+function blocoEmprestimoRecebido(l, i) {
+  if (l.emprestimo) {
+    return `<div class="reembolso"><span class="chip-reembolso chip-divida">Empréstimo de ${escapeHtml(l.emprestimo.pessoa)} · você vai devolver · ${textoJurosCurto(l.emprestimo)}<button type="button" class="btn-x" data-empr-tirar="${i}" aria-label="Não é empréstimo">×</button></span></div>`;
+  }
+  if (emprestimoAberto !== i) {
+    return `<div class="reembolso"><button type="button" class="link-reembolso" data-empr-abrir="${i}">+ É um empréstimo (vou devolver)</button></div>`;
+  }
+  const sugerido = (l.descricaoOriginal || '').replace(/^Transfer[êe]ncia recebida( pelo Pix)?\s*-\s*/i, '').split(/\s+-\s+/)[0];
+  return `<div class="reembolso"><div class="reembolso-form reembolso-form-emp">
+    <label class="campo">Quem emprestou<input class="input input-sm" id="empr-pessoa" value="${escapeHtml(formatarDescricao(sugerido.toLowerCase()))}"></label>
+    <label class="campo">Juros<select class="select select-sm" id="empr-juros-tipo"><option value="NENHUM">Sem juros</option><option value="PERCENTUAL">% uma vez</option><option value="PERCENTUAL_MES">% ao mês</option><option value="VALOR">Valor em R$</option></select></label>
+    <label class="campo">Quanto de juros<input class="input input-sm num" id="empr-juros" inputmode="decimal" placeholder="0"></label>
+    <div class="reembolso-acoes"><button type="button" class="btn btn-sm" data-empr-cancelar>Cancelar</button><button type="button" class="btn btn-sm btn-primario" data-empr-add="${i}">Confirmar</button></div>
+    <div class="small text-2" style="grid-column:1/-1">Os ${moeda(Math.abs(l.valor))} entram como “Empréstimo …” (não contam como renda) e a dívida aparece em Empréstimos → Eu devo. Cada pagamento que você registrar lá vira uma despesa do mês e abate do que falta.</div>
+  </div></div>`;
+}
+
+function ligarEmprestimosRecebidos(el, app) {
+  el.addEventListener('click', (e) => {
+    const alvo = e.target.closest('[data-empr-abrir], [data-empr-cancelar], [data-empr-add], [data-empr-tirar]');
+    if (!alvo || !el.contains(alvo)) return;
+    if (alvo.dataset.emprAbrir !== undefined) {
+      emprestimoAberto = +alvo.dataset.emprAbrir;
+      redesenhar(el, app);
+      $('#empr-pessoa', el)?.select();
+    } else if (alvo.dataset.emprCancelar !== undefined) {
+      emprestimoAberto = null;
+      redesenhar(el, app);
+    } else if (alvo.dataset.emprAdd !== undefined) {
+      const l = imp.lancamentos[+alvo.dataset.emprAdd];
+      const pessoa = formatarDescricao($('#empr-pessoa', el).value);
+      const jurosTipo = $('#empr-juros-tipo', el).value;
+      const juros = jurosTipo === 'NENHUM' ? 0 : parseValor($('#empr-juros', el).value);
+      if (!pessoa) return toast('Informe quem emprestou', 'erro');
+      if (jurosTipo !== 'NENHUM' && !(juros > 0)) return toast('Informe os juros', 'erro');
+      l.emprestimo = { pessoa, jurosTipo, juros };
+      l.tipo = `Empréstimo ${pessoa}`; // descrição da receita: fica fora da renda
+      l.editado = true;
+      emprestimoAberto = null;
+      salvarRascunho();
+      redesenhar(el, app);
+    } else {
+      const l = imp.lancamentos[+alvo.dataset.emprTirar];
+      if (/^Empr[ée]stimo\s/i.test(l.tipo)) l.tipo = '';
+      delete l.emprestimo;
+      salvarRascunho();
+      redesenhar(el, app);
+    }
+  });
 }
 
 let dadosAtuais = null;
@@ -739,14 +802,35 @@ function ligarReembolsos(el, app) {
   el.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.closest('.reembolso-form')) {
       e.preventDefault();
-      $('[data-reemb-add]', el)?.click();
+      $('[data-reemb-add], [data-empr-add]', el)?.click();
     }
   });
 }
 
-// Um "Me devem" para cada pessoa de cada compra; o ID é fixo para não duplicar se o envio for repetido
+// Um "Me devem" para cada pessoa de cada compra e um "Eu devo" para cada receita que é empréstimo;
+// o ID é fixo para não duplicar se o envio for repetido
+const idEmprestimoRecebido = (l) => `EMP-${l.id}`.slice(0, 60);
 function reembolsosParaEnviar() {
-  return imp.lancamentos
+  const recebidos = imp.lancamentos
+    .filter((l) => l.destino === 'RECEITA' && !l.jaLancado && !l.excluir && l.emprestimo)
+    .map((l) => ({
+      compra: `Entrou ${moeda(Math.abs(l.valor))} em ${l.vencimento}`,
+      pessoa: l.emprestimo.pessoa,
+      valor: Math.abs(l.valor),
+      devo: true,
+      emprestimo: {
+        ID: idEmprestimoRecebido(l),
+        DIRECAO: 'PEGUEI',
+        PESSOA: l.emprestimo.pessoa,
+        DATA: l.vencimento,
+        VALOR: Math.abs(l.valor),
+        JUROS_TIPO: l.emprestimo.jurosTipo,
+        JUROS: l.emprestimo.juros,
+        DESCRICAO: '',
+        ENCERRADO: '',
+      },
+    }));
+  return recebidos.concat(imp.lancamentos
     .filter((l) => l.destino === 'DESPESA' && !l.jaLancado && !l.excluir && (l.reembolsos || []).length)
     .flatMap((l) =>
       l.reembolsos.map((r, j) => ({
@@ -765,11 +849,12 @@ function reembolsosParaEnviar() {
           ENCERRADO: '',
         },
       }))
-    );
+    ));
 }
 
 function ligarRevisao(el, app) {
   ligarReembolsos(el, app);
+  ligarEmprestimosRecebidos(el, app);
   el.addEventListener('change', (e) => {
     const ctx = el._ctx;
     if (e.target.dataset.sel !== undefined) {
@@ -884,6 +969,11 @@ function renomearParcelasAnteriores(dados) {
 
 function montarEnvio(dados) {
   const lanc = paraLinhasPlanilha(imp.lancamentos);
+  // receita que é empréstimo: a linha leva o ID do empréstimo (fica ligada ao "Eu devo")
+  for (const l of imp.lancamentos.filter((x) => x.emprestimo && x.destino === 'RECEITA')) {
+    const linha = lanc.receitas.find((r) => r.ID_IMPORTACAO === l.id);
+    if (linha) linha.ID_EMPRESTIMO = idEmprestimoRecebido(l);
+  }
   const fixas = imp.fixas ? fixasParaLinhas({ ...imp.fixas, despesas: [...imp.fixas.despesas, ...imp.novasFixas.filter((n) => n.nome).map((n) => ({ ...n, serie: serieDe(n.nome) }))] }, imp.mesFixas) : { despesas: [], receitas: [] };
   const regras = regrasAPartirDe(imp.lancamentos);
   // Contas já lançadas como "A PAGAR" que apareceram pagas no extrato
@@ -946,8 +1036,8 @@ function passoEnviar(el, app) {
     ${
       env.reembolsos.length
         ? `<div class="card" style="margin-bottom:12px">
-      <div class="card-titulo"><h2>A receber</h2><span class="sub">vão para Empréstimos → Me devem · total ${moeda(env.reembolsos.reduce((s, r) => s + r.valor, 0))}</span></div>
-      <div class="lista">${env.reembolsos.map((r) => `<div class="lista-item"><div class="principal"><div>${escapeHtml(r.pessoa)}</div><div class="small">${escapeHtml(r.compra)}</div></div><div class="valor num pos">${moeda(r.valor)}</div></div>`).join('')}</div>
+      <div class="card-titulo"><h2>Empréstimos</h2><span class="sub">vão para a página Empréstimos${env.reembolsos.some((r) => !r.devo) ? ` · a receber ${moeda(env.reembolsos.filter((r) => !r.devo).reduce((s, r) => s + r.valor, 0))}` : ''}${env.reembolsos.some((r) => r.devo) ? ` · você deve ${moeda(env.reembolsos.filter((r) => r.devo).reduce((s, r) => s + r.valor, 0))}` : ''}</span></div>
+      <div class="lista">${env.reembolsos.map((r) => `<div class="lista-item"><div class="principal"><div>${r.devo ? `Você deve a ${escapeHtml(r.pessoa)}` : `${escapeHtml(r.pessoa)} vai te pagar`}</div><div class="small">${escapeHtml(r.compra)}${r.devo ? ` · ${textoJurosCurto({ jurosTipo: r.emprestimo.JUROS_TIPO, juros: r.emprestimo.JUROS })}` : ''}</div></div><div class="valor num ${r.devo ? 'neg' : 'pos'}">${moeda(r.valor)}</div></div>`).join('')}</div>
       ${backendConfigurado() ? '' : '<div class="small neg" style="margin-top:8px">Sem o backend conectado, os valores a receber não são salvos.</div>'}
     </div>`
         : ''
@@ -991,7 +1081,7 @@ async function enviarPlanilha(botao, env, app) {
       botao.textContent = `Registrando a receber (${n + 1}/${env.reembolsos.length})…`;
       await enviar('emprestimo', { emprestimo: x.emprestimo });
     }
-    if (env.reembolsos.length) extra += ` ${env.reembolsos.length} valor(es) a receber em Empréstimos → Me devem.`;
+    if (env.reembolsos.length) extra += ` ${env.reembolsos.length} empréstimo(s) registrados na página Empréstimos.`;
     imp.resultado = {
       texto: `${r.despesas} despesa(s) e ${r.receitas} receita(s) lançadas, ${r.regras} aprendizado(s) salvos.${r.ignoradasDuplicadas ? ` ${r.ignoradasDuplicadas} já existiam e foram ignoradas.` : ''}${extra}`,
     };

@@ -295,8 +295,11 @@ export function criarClassificador({ regras = [], despesas = [], receitas = [], 
       }
       if (!regra.perguntar) return aplicar(regra, 'certo', 'Regra aprendida');
       // Lançamentos que sempre perguntam (compras que variam, reembolsos) têm um nome diferente a cada vez:
-      // o nome fica o do extrato, nunca o dado da vez anterior
-      return aplicar({ ...regra, nome: '' }, 'sugestao', marketplace ? 'Compra em marketplace: confirme o que foi comprado' : 'Você pediu para sempre confirmar este lançamento');
+      // o nome fica o do extrato, nunca o dado da vez anterior. Na receita o "nome" é a descrição (TIPO).
+      const receita = (regra.destino || lanc.destino) === 'RECEITA';
+      aplicar({ ...regra, nome: '', tipo: receita ? '' : regra.tipo }, 'sugestao', marketplace ? 'Compra em marketplace: confirme o que foi comprado' : 'Você pediu para sempre confirmar este lançamento');
+      if (lanc.destino === 'RECEITA') lanc.tipo = lanc.nome; // descrição sugerida = nome que vem no extrato
+      return lanc;
     }
 
     // 4. Histórico da planilha (mesma descrição)
@@ -331,7 +334,11 @@ export function criarClassificador({ regras = [], despesas = [], receitas = [], 
     }
     if (melhor) {
       aplicar(melhor.fonte, 'sugestao', `Parecido com "${melhor.rotulo}"`);
-      if (melhor.s < 0.99) lanc.nome = prefixoEstorno + nomeSugerido(tx.descricao) + sufixoParcela;
+      if (melhor.s < 0.99) {
+        lanc.nome = prefixoEstorno + nomeSugerido(tx.descricao) + sufixoParcela;
+        // receita só parecida com outra: a descrição sugerida é a do extrato, não a da outra receita
+        if (lanc.destino === 'RECEITA') lanc.tipo = lanc.nome;
+      }
       return lanc;
     }
 
@@ -419,7 +426,8 @@ export function regrasAPartirDe(lancamentos) {
       chave: l.chave,
       destino: l.destino,
       nome: perguntar ? '' : nome, // o nome dado a algo que sempre pergunta (marketplace, reembolso...) vale só para aquele lançamento
-      tipo: l.destino === 'IGNORAR' ? '' : l.tipo,
+      // receita que sempre pergunta: a descrição (TIPO) vale só para aquele lançamento, como o nome da despesa
+      tipo: l.destino === 'IGNORAR' || (perguntar && l.destino === 'RECEITA') ? '' : l.tipo,
       categoria: l.destino === 'IGNORAR' ? '' : l.categoria,
       recorrencia: l.destino === 'DESPESA' ? l.recorrencia : '',
       titular: l.destino === 'RECEITA' ? l.titular : '',

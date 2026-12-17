@@ -155,6 +155,24 @@ console.log('compras no mesmo lugar');
   });
 }
 
+console.log('receitas que sempre perguntam');
+{
+  const csv = 'Data,Valor,Identificador,Descrição\n15/11/2026,3000.00,p1,Transferência recebida pelo Pix - FULANA DE TAL - •••.000.000-•• - BANCO EXEMPLO (0000) Agência: 1 Conta: 2';
+  teste('Receita com "perguntar sempre" vem com o nome do extrato, não a descrição antiga', () => {
+    const [l] = criarClassificador({}).classificarExtrato(lerExtrato(csv, 'NU_conta.csv'));
+    assert.equal(l.destino, 'RECEITA');
+    const nomeExtrato = l.tipo;
+    Object.assign(l, { tipo: 'Empréstimo Fulana', titular: 'TITULAR', perguntar: true, editado: true });
+    const [r] = regrasAPartirDe([l]);
+    assert.equal(r.perguntar, true);
+    assert.equal(r.tipo, ''); // a descrição não é memorizada
+    // regra antiga que ainda guarda a descrição também não a usa
+    const [l2] = criarClassificador({ regras: [{ ...r, tipo: 'Empréstimo Fulana', titular: 'TITULAR' }] }).classificarExtrato(lerExtrato(csv, 'NU_conta.csv'));
+    assert.equal(l2.tipo, nomeExtrato);
+    assert.equal(l2.titular, 'TITULAR');
+  });
+}
+
 console.log('empréstimos');
 {
   const base = { id: 'E1', direcao: 'PEGUEI', pessoa: 'Joao', mesRef: '2026-01', valor: 1000, jurosTipo: 'NENHUM', juros: 0 };

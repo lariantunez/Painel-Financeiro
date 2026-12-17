@@ -288,30 +288,31 @@ export const FILTROS = {
   despesa: { rotulo: 'Despesa', valor: (d) => serieDe(d.nome) },
   categoria: { rotulo: 'Categoria', valor: (d) => (rotulo(d.categoria) === 'FIXO' ? 'FIXO' : 'VARIAVEL') },
   recorrencia: { rotulo: 'Recorrência', valor: (d) => (d.recorrencia === 'MENSAL' ? 'MENSAL' : 'EVENTUAL') },
-  forma: { rotulo: 'Forma', valor: (d) => grupoForma(d.forma) },
-  instituicao: { rotulo: 'Banco', valor: (d) => rotulo(d.instituicao) },
+  forma: { rotulo: 'Forma', valor: (d) => grupoDaDespesa(d).id },
   status: { rotulo: 'Status', valor: (d) => rotulo(d.status) },
   // compras parceladas que ainda terão parcela no mês escolhido (clique no gráfico de parcelamentos)
   parcelasEm: { rotulo: 'Parcelas em', aceita: (d, mes) => !!d.mesRef && ehParcelado(d) && terminaEm(d) >= mes },
 };
 
-// Formas de pagamento agrupadas para o filtro: crédito à vista e parcelado contam juntos
-export const GRUPOS_FORMA = [
-  { id: 'CREDITO', texto: 'Crédito' },
-  { id: 'DEBITO', texto: 'Débito' },
-  { id: 'PIX', texto: 'Pix' },
-  { id: 'BOLETO', texto: 'Boleto' },
-  { id: 'DEBITO EM CONTA', texto: 'Débito em conta' },
-  { id: 'OUTROS', texto: 'Outras' },
-];
+// Formas de pagamento agrupadas para o filtro do painel:
+// crédito separado por cartão (à vista + parcelado, para bater com cada fatura); débito e Pix juntos
+const GRUPOS_FIXOS = { DEBITO_PIX: 'Débito e Pix', BOLETO: 'Boleto', 'DEBITO EM CONTA': 'Débito em conta', OUTROS: 'Outras' };
 export function grupoForma(forma) {
   const f = rotulo(forma || '');
   if (f.startsWith('CREDITO')) return 'CREDITO';
   if (f.includes('DEBITO EM CONTA') || f.includes('DEBITO AUTOMATICO')) return 'DEBITO EM CONTA';
-  if (f.startsWith('DEBITO')) return 'DEBITO';
-  if (f.includes('PIX')) return 'PIX';
+  if (f.startsWith('DEBITO') || f.includes('PIX')) return 'DEBITO_PIX';
   if (f.includes('BOLETO')) return 'BOLETO';
   return 'OUTROS';
+}
+// { id, texto, ordem } do grupo da despesa: "CREDITO NUBANK" → "Crédito Nubank"
+export function grupoDaDespesa(d) {
+  const g = grupoForma(d.forma);
+  if (g === 'CREDITO') {
+    const banco = rotulo(d.instituicao);
+    return { id: `CREDITO ${banco}`.trim(), texto: banco ? `Crédito ${banco.charAt(0)}${banco.slice(1).toLowerCase()}` : 'Crédito', ordem: 0 };
+  }
+  return { id: g, texto: GRUPOS_FIXOS[g], ordem: Object.keys(GRUPOS_FIXOS).indexOf(g) + 1 };
 }
 
 const ehParcelado = (d) => rotulo(d.forma).includes('PARCELADO') && (parseParcela(d.parcelas)?.n || 0) > 1;

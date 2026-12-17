@@ -1,7 +1,7 @@
 // Tela principal: visão do mês.
 
 import { moeda, pct, nomeMes, somarMeses, MESES, MESES_LONGOS, escapeHtml, rotulo, mesAtual, RX_PARCELA, parseValor, arred, rotuloPeriodo, mesRefBR, formatarDescricao, lerParcela, comParcela } from './util.js';
-import { totaisMes, serieMeses, porTipo, fixoVariavel, contasAPagar, parcelamentos, maioresGastos, qualidade, tipoDe, mesmaDespesa, lancamentosSeguintes, nomeDaParcela, periodoAnterior, FILTROS, filtrarDespesas, mesesDoAno, somarPor, receitasDoAno, coresDosTipos, segmentosPorTipo, OUTROS, GRUPOS_FORMA, grupoForma } from './analise.js';
+import { totaisMes, serieMeses, porTipo, fixoVariavel, contasAPagar, parcelamentos, maioresGastos, qualidade, tipoDe, mesmaDespesa, lancamentosSeguintes, nomeDaParcela, periodoAnterior, FILTROS, filtrarDespesas, mesesDoAno, somarPor, receitasDoAno, coresDosTipos, segmentosPorTipo, OUTROS, grupoDaDespesa } from './analise.js';
 import { sparkline, linhasSuaves, rosca, aneis } from './graficos.js';
 import { serieDe } from './fixas.js';
 import { graficoColunas, responsivo, legenda, linhaTooltip, mostrarTooltip, esconderTooltip, toast, $, $$, cabecalho, ordenar, ligarOrdenacao, dataOrdenavel } from './ui.js';
@@ -653,25 +653,26 @@ function renderAPagar(el, lista, mes, app) {
 
 // Composição das despesas do mês: valor fixo × variável e conta mensal × gasto eventual
 // Filtro por forma de pagamento (crédito, débito, Pix...): mostra só as formas usadas no período, com o total de cada uma
+// Crédito aparece por cartão (Crédito Nubank, Crédito Porto), cada um batendo com a sua fatura; débito e Pix juntos
+const ICONE_CARTAO = '<svg class="icone-cartao" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2.5 9.5h19" stroke="currentColor" stroke-width="2.4"/><path d="M6 15h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 function barraFormas(despesas) {
-  const totais = somarPor(despesas, (d) => grupoForma(d.forma));
+  const grupos = new Map();
+  for (const d of despesas) {
+    const g = grupoDaDespesa(d);
+    if (!grupos.has(g.id)) grupos.set(g.id, { ...g, total: 0 });
+    grupos.get(g.id).total += d.valor;
+  }
   const ativo = filtrosAtuais.forma?.valor;
-  const grupos = GRUPOS_FORMA.filter((g) => Math.abs(totais.get(g.id) || 0) > 0.005 || g.id === ativo);
-  if (!grupos.length) return '';
+  const lista = [...grupos.values()]
+    .filter((g) => Math.abs(g.total) > 0.005 || g.id === ativo)
+    .sort((a, b) => a.ordem - b.ordem || b.total - a.total);
+  if (ativo && !grupos.has(ativo)) lista.push({ id: ativo, texto: filtrosAtuais.forma.texto, total: 0, ordem: 9 });
+  if (!lista.length) return '';
   const botao = (g) =>
-    `<button class="${g.id === ativo ? 'ativo' : ''}" ${filtravel('forma', g.id, g.texto)} aria-pressed="${g.id === ativo}">${g.texto} <span class="num">${moeda(totais.get(g.id) || 0)}</span></button>`;
-  // Com um cartão escolhido, o total por banco mostra quanto veio de cada fatura (ex.: Nubank × Porto)
-  const porBanco = ativo ? [...somarPor(despesas.filter((d) => grupoForma(d.forma) === ativo), (d) => rotulo(d.instituicao) || 'SEM BANCO').entries()].filter(([, v]) => Math.abs(v) > 0.005).sort((a, b) => b[1] - a[1]) : [];
-  const bancoAtivo = filtrosAtuais.instituicao?.valor;
-  const bancos = porBanco.length > 1 || bancoAtivo
-    ? `<div class="por-banco"><span class="rotulo-formas">${ativo === 'CREDITO' ? 'Por cartão' : 'Por banco'}</span>${porBanco
-        .map(([b, v]) => `<button class="legenda-filtro ${b === bancoAtivo ? 'filtro-ativo' : ''} ${bancoAtivo && b !== bancoAtivo ? 'apagada' : ''}" ${filtravel('instituicao', b, capitalizarBanco(b))}>${escapeHtml(capitalizarBanco(b))} <b class="num">${moeda(v)}</b></button>`)
-        .join('')}</div>`
-    : '';
+    `<button class="${g.id === ativo ? 'ativo' : ''}" ${filtravel('forma', g.id, g.texto)} aria-pressed="${g.id === ativo}">${g.id.startsWith('CREDITO') ? ICONE_CARTAO : ''}${escapeHtml(g.texto)} <span class="num">${moeda(g.total)}</span></button>`;
   return `<div class="barra-formas"><span class="rotulo-formas">Gastos no</span>
-    <div class="seg seg-formas"><button class="${ativo ? '' : 'ativo'}" ${ativo ? 'data-tirar="forma"' : ''} aria-pressed="${!ativo}">Todos</button>${grupos.map(botao).join('')}</div></div>${bancos}`;
+    <div class="seg seg-formas"><button class="${ativo ? '' : 'ativo'}" ${ativo ? 'data-tirar="forma"' : ''} aria-pressed="${!ativo}">Todos</button>${lista.map(botao).join('')}</div></div>`;
 }
-const capitalizarBanco = (b) => b.charAt(0) + b.slice(1).toLowerCase();
 
 function renderComposicao(el, despesas) {
   const { fixo, variavel } = fixoVariavel(despesas);
@@ -842,7 +843,7 @@ function linhaDespesa(d, editavel) {
     <td>${celula('tipo', tipoDe(d), tipoDe(d), escapeHtml(tipoDe(d)))}</td>
     <td class="opc">${editavel ? seletor('categoria', d) : texto('categoria')}</td>
     <td class="opc">${editavel ? seletor('recorrencia', d) : texto('recorrencia')}</td>
-    <td class="text-2 opc opc-lg">${d.forma ? celula('forma', grupoForma(d.forma), GRUPOS_FORMA.find((g) => g.id === grupoForma(d.forma)).texto, escapeHtml(d.forma)) : ''}</td><td class="tab opc opc-lg">${escapeHtml(d.parcelas && d.parcelas !== '1/1' ? d.parcelas : '')}</td>
+    <td class="text-2 opc opc-lg">${d.forma ? celula('forma', grupoDaDespesa(d).id, grupoDaDespesa(d).texto, escapeHtml(d.forma)) : ''}</td><td class="tab opc opc-lg">${escapeHtml(d.parcelas && d.parcelas !== '1/1' ? d.parcelas : '')}</td>
     <td class="opc">${editavel ? seletor('status', d) : statusBadge(d.status)}</td><td class="num">${moeda(d.valor)}</td>
     ${editavel ? `<td class="acao-linha"><button class="btn btn-ghost btn-icone btn-sm" data-editar="${d._linha}" aria-label="Editar ${escapeHtml(d.nome)}" title="Editar" aria-expanded="${editando === d._linha}">✎</button></td>` : ''}</tr>`;
 }

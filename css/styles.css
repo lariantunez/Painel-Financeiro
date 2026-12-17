@@ -512,7 +512,8 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
 .barra-formas { display: flex; align-items: center; gap: 8px; margin: -4px 0 12px; min-width: 0; }
 .rotulo-formas { font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .aviso-arquivo { background: var(--warning-soft); border-radius: var(--radius-sm); padding: 8px 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.por-banco { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin: -4px 0 12px; }
+.seg-formas button { display: inline-flex; align-items: center; gap: 2px; }
+.icone-cartao { width: 16px; height: 16px; margin-right: 5px; flex: none; }
 .seg-formas { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .seg-formas button { padding: 6px 12px; }
 .seg-formas button .num { color: var(--muted); font-weight: 400; margin-left: 4px; }

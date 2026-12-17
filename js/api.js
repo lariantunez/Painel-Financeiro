@@ -3,6 +3,7 @@
 
 import { csvParaObjetos } from './parsers.js';
 import { normalizarDespesa, normalizarReceita, normalizarRegra } from './model.js';
+import { normalizarEmprestimo, ehEntradaDeEmprestimo } from './emprestimos.js';
 
 const CHAVE_CONFIG = 'pf3_config';
 const CHAVE_CACHE = 'pf3_cache';
@@ -47,9 +48,13 @@ export function backendConfigurado() {
 // ───────────── Leitura ─────────────
 
 function montar(bruto) {
+  const receitas = (bruto.receitas || []).map(normalizarReceita).filter((r) => r.nome || r.valor);
   return {
     despesas: (bruto.despesas || []).map(normalizarDespesa).filter((d) => d.nome || d.valor),
-    receitas: (bruto.receitas || []).map(normalizarReceita).filter((r) => r.nome || r.valor),
+    // dinheiro que entrou emprestado não é renda: fica fora das receitas e aparece na página Empréstimos
+    receitas: receitas.filter((r) => !ehEntradaDeEmprestimo(r)),
+    entradasEmprestimo: receitas.filter(ehEntradaDeEmprestimo),
+    emprestimos: (bruto.emprestimos || []).map(normalizarEmprestimo).filter((e) => e.id),
     regras: (bruto.regras || []).map(normalizarRegra).filter((r) => r.chave),
     importacoes: bruto.importacoes || [],
     lidoEm: bruto.lidoEm || new Date().toISOString(),

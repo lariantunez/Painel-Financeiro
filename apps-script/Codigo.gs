@@ -13,8 +13,11 @@
  * Quem não tiver o TOKEN não consegue ler nem gravar nada.
  */
 
-const ABAS = { DESPESAS: 'Despesas', RECEITAS: 'Receitas', REGRAS: 'Regras', IMPORTACOES: 'Importacoes' };
-const COLUNAS_EXTRAS = ['ID_IMPORTACAO', 'DESCRICAO_ORIGINAL'];
+const ABAS = { DESPESAS: 'Despesas', RECEITAS: 'Receitas', REGRAS: 'Regras', IMPORTACOES: 'Importacoes', EMPRESTIMOS: 'Emprestimos' };
+// ID_EMPRESTIMO: liga um pagamento (despesa) ou recebimento (receita) ao empréstimo da aba Emprestimos
+const COLUNAS_EXTRAS = ['ID_IMPORTACAO', 'DESCRICAO_ORIGINAL', 'ID_EMPRESTIMO'];
+// DIRECAO: PEGUEI (eu devo) ou EMPRESTEI (me devem) · JUROS_TIPO: NENHUM, PERCENTUAL, PERCENTUAL_MES ou VALOR
+const CAB_EMPRESTIMOS = ['ID', 'DIRECAO', 'PESSOA', 'DATA', 'VALOR', 'JUROS_TIPO', 'JUROS', 'DESCRICAO', 'ENCERRADO', 'CRIADO'];
 // RECORRENCIA: MENSAL (conta paga todo mês) ou EVENTUAL (gasto que acontece ao longo do mês)
 const COLUNAS_EXTRAS_DESPESAS = COLUNAS_EXTRAS.concat(['RECORRENCIA']);
 const RECORRENCIAS = ['MENSAL', 'EVENTUAL'];
@@ -44,6 +47,7 @@ function prepararAbas_() {
   garantirColunas_(ss.getSheetByName(ABAS.RECEITAS), COLUNAS_EXTRAS);
   garantirColunas_(abaComCabecalho_(ABAS.REGRAS, CAB_REGRAS), ['RECORRENCIA']);
   abaComCabecalho_(ABAS.IMPORTACOES, CAB_IMPORTACOES);
+  abaComCabecalho_(ABAS.EMPRESTIMOS, CAB_EMPRESTIMOS);
   // lista suspensa da coluna RECORRENCIA (criada uma vez)
   const j = cab.indexOf('RECORRENCIA') + 1;
   if (!despesas.getRange(2, j).getDataValidation()) {
@@ -79,6 +83,8 @@ function doPost(e) {
         case 'desfazer': return desfazer_(corpo.lote);
         case 'renomearOpcao': return renomearOpcao_(corpo.aba, corpo.coluna, corpo.de, corpo.para);
         case 'preencherColuna': return preencherColuna_(corpo.aba, corpo.coluna, corpo.valores || []);
+        case 'emprestimo': return salvarEmprestimo_(corpo);
+        case 'alterarEmprestimo': return alterarEmprestimo_(corpo.id, corpo.campos || {}, corpo.excluir);
         default: throw new Error('Ação desconhecida: ' + corpo.acao);
       }
     } finally {
@@ -116,6 +122,7 @@ function lerTudo_() {
     despesas: lerAba_(ss.getSheetByName(ABAS.DESPESAS)),
     receitas: lerAba_(ss.getSheetByName(ABAS.RECEITAS)),
     regras: lerAba_(ss.getSheetByName(ABAS.REGRAS)),
+    emprestimos: lerAba_(ss.getSheetByName(ABAS.EMPRESTIMOS)),
     importacoes: importacoes,
     lidoEm: new Date().toISOString(),
   };
@@ -387,6 +394,47 @@ function desfazer_(lote) {
   });
   log.getRange(i + 1, 7).setValue(new Date());
   return { removidas: removidas };
+}
+
+// ───────────────────────── Empréstimos ─────────────────────────
+
+// Cria o empréstimo e, se vierem, lança junto a entrada (receita) ou a saída (despesa) do dinheiro
+function salvarEmprestimo_(corpo) {
+  const e = corpo.emprestimo || {};
+  if (!e.ID || !e.PESSOA || !(Number(e.VALOR) > 0)) throw new Error('Empréstimo incompleto: informe a pessoa e o valor.');
+  const aba = abaComCabecalho_(ABAS.EMPRESTIMOS, CAB_EMPRESTIMOS);
+  const cab = garantirColunas_(aba, CAB_EMPRESTIMOS);
+  e.CRIADO = new Date();
+  const linha = cab.map((c) => {
+    const v = e[c];
+    if (v === undefined || v === null) return '';
+    if (c === 'VALOR' || c === 'JUROS') return Number(v) || 0;
+    if (c === 'DATA') return "'" + v; // texto dd/mm/aaaa: não depende do fuso nem do formato da planilha
+    return texto_(v);
+  });
+  aba.appendRow(linha);
+  let lancados = { despesas: 0, receitas: 0 };
+  if ((corpo.despesas || []).length || (corpo.receitas || []).length) lancados = lancar_(corpo);
+  return { id: e.ID, despesas: lancados.despesas, receitas: lancados.receitas };
+}
+
+// Encerra/reabre (campos: { ENCERRADO: 'SIM' | '' }) ou exclui um empréstimo. Os pagamentos já lançados ficam.
+function alterarEmprestimo_(id, campos, excluir) {
+  const aba = SpreadsheetApp.getActive().getSheetByName(ABAS.EMPRESTIMOS);
+  if (!aba || aba.getLastRow() < 2) throw new Error('Empréstimo não encontrado.');
+  const cab = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0].map(normalizar_);
+  const ids = aba.getRange(2, cab.indexOf('ID') + 1, aba.getLastRow() - 1, 1).getDisplayValues();
+  const i = ids.findIndex((l) => String(l[0]).trim() === String(id));
+  if (i < 0) throw new Error('Empréstimo não encontrado. Atualize o painel e tente de novo.');
+  if (excluir) {
+    aba.deleteRow(i + 2);
+    return { excluido: true };
+  }
+  Object.keys(campos).forEach((c) => {
+    const j = cab.indexOf(c);
+    if (j >= 0 && c !== 'ID') aba.getRange(i + 2, j + 1).setValue(c === 'VALOR' || c === 'JUROS' ? Number(campos[c]) || 0 : texto_(campos[c]));
+  });
+  return { alterado: true };
 }
 
 // ───────────────────────── Auxiliares ─────────────────────────

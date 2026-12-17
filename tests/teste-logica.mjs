@@ -8,6 +8,7 @@ import { criarClassificador, chaveDescricao, paraLinhasPlanilha, regrasAPartirDe
 import { normalizarDespesa, normalizarReceita } from '../js/model.js';
 import { montarFixas, fixasParaLinhas } from '../js/fixas.js';
 import { parseValor, parseMesRef, lerParcela } from '../js/util.js';
+import { situacao, movimentosDe, ehEntradaDeEmprestimo, normalizarEmprestimo } from '../js/emprestimos.js';
 import { analisarFinancas, valorFuturo, taxaReal, cenario } from '../js/financas.js';
 import { parcelasDaMesmaCompra, nomeDaParcela, mesmaDespesa, lancamentosSeguintes, inferirRecorrencia, previsao } from '../js/analise.js';
 
@@ -123,6 +124,46 @@ teste('IDs únicos mesmo para compras idênticas', () => {
 teste('IDs estáveis entre leituras', () =>
   assert.deepEqual(lerExtrato(cartaoCSV, 'Nubank_2026-09.csv').transacoes.map((t) => t.id), cartao.transacoes.map((t) => t.id)));
 teste('chave do Pix usa só o nome', () => assert.equal(chaveDescricao(conta.transacoes[2].descricao), 'PRISCILLA SOUZA'));
+
+console.log('empréstimos');
+{
+  const base = { id: 'E1', direcao: 'PEGUEI', pessoa: 'Joao', mesRef: '2026-01', valor: 1000, jurosTipo: 'NENHUM', juros: 0 };
+  teste('Sem juros: falta = valor − pago', () => {
+    const s = situacao(base, [{ mesRef: '2026-02', valor: 300 }], '2026-03');
+    assert.equal(s.falta, 700);
+    assert.equal(s.quitado, false);
+  });
+  teste('Juros únicos em % e em valor', () => {
+    assert.equal(situacao({ ...base, jurosTipo: 'PERCENTUAL', juros: 10 }, [], '2026-03').falta, 1100);
+    assert.equal(situacao({ ...base, jurosTipo: 'VALOR', juros: 50 }, [{ mesRef: '2026-01', valor: 1050 }], '2026-03').quitado, true);
+  });
+  teste('Juros ao mês sobre o que falta', () => {
+    // jan: 1000 → +10% → fev 1100, paga 600 → 500 → +10% → mar 550
+    const s = situacao({ ...base, jurosTipo: 'PERCENTUAL_MES', juros: 10 }, [{ mesRef: '2026-02', valor: 600 }], '2026-03');
+    assert.ok(Math.abs(s.falta - 550) < 0.01, `falta ${s.falta}`);
+    assert.ok(Math.abs(s.juros - 150) < 0.01, `juros ${s.juros}`);
+  });
+  teste('Pagamentos ligados por ID ou pelo nome; entrada não é renda', () => {
+    const emp = [base, { ...base, id: 'E2', direcao: 'EMPRESTEI', pessoa: 'Ana' }];
+    const dados = {
+      despesas: [{ nome: 'Pagamento Empréstimo Joao', valor: 100, mesRef: '2026-02' }, { nome: 'Mercado', valor: 50, emprestimoId: 'E1', mesRef: '2026-02' }, { nome: 'Outra', valor: 9 }],
+      receitas: [{ tipo: 'Reembolso Ana', valor: 40, mesRef: '2026-02' }],
+    };
+    const m = movimentosDe(emp, dados);
+    assert.equal(m.get('E1').length, 2);
+    assert.equal(m.get('E2').length, 1);
+    assert.equal(ehEntradaDeEmprestimo({ tipo: 'Empréstimo Joao' }), true);
+    assert.equal(ehEntradaDeEmprestimo({ tipo: 'Reembolso Ana' }), false);
+  });
+  teste('Lê a linha da aba Emprestimos', () => {
+    const e = normalizarEmprestimo({ ID: 'E9', DIRECAO: 'emprestei', PESSOA: 'Ana', DATA: '05/03/2026', VALOR: 'R$ 1.234,50', JUROS_TIPO: 'PERCENTUAL_MES', JUROS: '2,5', ENCERRADO: '' });
+    assert.equal(e.direcao, 'EMPRESTEI');
+    assert.equal(e.mesRef, '2026-03');
+    assert.equal(e.valor, 1234.5);
+    assert.equal(e.juros, 2.5);
+    assert.equal(e.jurosTipo, 'PERCENTUAL_MES');
+  });
+}
 
 const pasta = process.argv[2];
 if (pasta) {

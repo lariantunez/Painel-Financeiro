@@ -224,7 +224,9 @@ function decodificar(buffer) {
 // Reclassifica tudo, preservando o que o usuário já editou
 function reclassificar(app) {
   const editados = new Map(imp.lancamentos.filter((l) => l.editado).map((l) => [l.id, l]));
-  const cls = criarClassificador({ ...app.estado.dados, titulares: config.titulares });
+  // entradas de empréstimo ficam fora das receitas do painel, mas contam para reconhecer o que já foi lançado
+  const dadosCls = app.estado.dados;
+  const cls = criarClassificador({ ...dadosCls, receitas: [...dadosCls.receitas, ...(dadosCls.entradasEmprestimo || [])], titulares: config.titulares });
   imp.lancamentos = [];
   for (const a of imp.arquivos) {
     if (a.erro) continue;

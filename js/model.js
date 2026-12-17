@@ -20,6 +20,7 @@ export function normalizarDespesa(r) {
     mesRef: parseMesRef(r.MES_DE_REFERENCIA) || parseMesRef(venc),
     id: (r.ID_IMPORTACAO || '').trim(),
     descOriginal: (r.DESCRICAO_ORIGINAL || '').trim(),
+    emprestimoId: (r.ID_EMPRESTIMO || '').trim(),
   };
 }
 
@@ -38,6 +39,7 @@ export function normalizarReceita(r) {
     mesRef: parseMesRef(r.MES_DE_REFERENCIA) || parseMesRef(r.DATA),
     id: (r.ID_IMPORTACAO || '').trim(),
     descOriginal: (r.DESCRICAO_ORIGINAL || '').trim(),
+    emprestimoId: (r.ID_EMPRESTIMO || '').trim(),
   };
 }
 

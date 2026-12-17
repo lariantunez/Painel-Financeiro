@@ -7,11 +7,12 @@ import { renderImportar, importacaoEmAndamento } from './pagina-importar.js';
 import { renderAprendizado } from './pagina-aprendizado.js';
 import { renderPrevisao } from './pagina-previsao.js';
 import { renderAnalise } from './pagina-analise.js';
+import { renderEmprestimos } from './pagina-emprestimos.js';
 import { renderConfig } from './pagina-config.js';
 import { toast, $, $$ } from './ui.js';
 
 const ATUALIZAR_A_CADA = 2 * 60 * 1000; // 2 minutos, só com a aba visível
-const PAGINAS = { painel: renderPainel, previsao: renderPrevisao, analise: renderAnalise, importar: renderImportar, aprendizado: renderAprendizado, config: renderConfig };
+const PAGINAS = { painel: renderPainel, previsao: renderPrevisao, analise: renderAnalise, emprestimos: renderEmprestimos, importar: renderImportar, aprendizado: renderAprendizado, config: renderConfig };
 
 const estado = {
   dados: null,

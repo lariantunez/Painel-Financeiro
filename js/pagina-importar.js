@@ -72,6 +72,14 @@ export function renderImportar(raiz, app) {
     raiz.innerHTML = '<div class="vazio">Carregando dados da planilha…</div>';
     return;
   }
+  // Rascunho restaurado: classifica de novo com a versão atual do painel e a planilha de agora
+  // (o que você já editou fica como está; o resto ganha as regras novas, ex.: continuação de parcelas)
+  if (imp.restaurado && !imp.reclassificado && imp.arquivos.length) {
+    imp.reclassificado = true;
+    reclassificar(app, { redesenhar: false });
+    imp.selecionados = new Set();
+    if (imp.passo >= 2) congelarSecoes();
+  }
   const tela = [passoArquivos, passoFixas, passoRevisar, passoEnviar][imp.passo];
   raiz.innerHTML = `
     <div class="cabecalho-pagina"><h1 style="font-size:22px;margin:0">Importar lançamentos</h1>
@@ -257,7 +265,7 @@ function decodificar(buffer) {
 }
 
 // Reclassifica tudo, preservando o que o usuário já editou
-function reclassificar(app) {
+function reclassificar(app, { redesenhar = true } = {}) {
   const editados = new Map(imp.lancamentos.filter((l) => l.editado).map((l) => [l.id, l]));
   // entradas de empréstimo ficam fora das receitas do painel, mas contam para reconhecer o que já foi lançado
   const dadosCls = app.estado.dados;
@@ -273,10 +281,15 @@ function reclassificar(app) {
     const relevantes = lista.filter((l) => l.jaLancado || l.destino !== 'IGNORAR'); // pagamento da fatura nunca é lançado
     a.jaLancados = relevantes.filter((l) => l.jaLancado).length;
     a.total = relevantes.length;
-    for (const l of lista) imp.lancamentos.push(editados.get(l.id) || l);
+    for (const l of lista) {
+      const editado = editados.get(l.id);
+      // o que você editou fica; mas se a linha já entrou na planilha nesse meio-tempo, ela é marcada como já lançada
+      if (editado) editado.jaLancado = l.jaLancado;
+      imp.lancamentos.push(editado || l);
+    }
   }
   for (const l of imp.lancamentos) if (l.possivelDuplicado && l.excluir === undefined) l.excluir = true;
-  app.renderizar();
+  if (redesenhar) app.renderizar();
 }
 
 function historicoImportacoes(app) {

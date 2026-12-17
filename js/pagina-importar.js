@@ -157,18 +157,6 @@ function passoArquivos(el, app) {
       reclassificar(app);
     });
   }
-  for (const s of $$('[data-arq-mes]', el)) {
-    s.addEventListener('change', () => {
-      imp.arquivos[+s.dataset.arqMes].mesFatura = s.value;
-      reclassificar(app);
-    });
-  }
-  for (const b of $$('[data-arq-ciclo]', el)) {
-    b.addEventListener('click', () => {
-      imp.arquivos[+b.dataset.arqI].mesFatura = b.dataset.arqCiclo;
-      reclassificar(app);
-    });
-  }
   for (const b of $$('[data-arq-remover]', el)) {
     b.addEventListener('click', () => {
       imp.arquivos.splice(+b.dataset.arqRemover, 1);
@@ -178,27 +166,31 @@ function passoArquivos(el, app) {
   for (const b of $$('[data-desfazer]', el)) b.addEventListener('click', () => desfazer(b, app));
 }
 
-// Mês da fatura pelas datas das compras: o ciclo vai do dia de fechamento (7) até o dia 6 do mês seguinte.
-// Usa a compra mais recente (parcelas antigas podem vir com a data da compra original).
+// Cada compra vai para o mês pela própria data. No cartão, o ciclo fecha no dia 7:
+// compras do dia 1 ao dia 6 entram na fatura (e no mês) anterior; a partir do dia 7, no mês da compra.
 const DIA_FECHAMENTO = 7;
-function mesDoCiclo(extrato) {
-  const datas = extrato.transacoes.map((t) => t.data).filter(Boolean);
-  if (!datas.length) return null;
-  const ultima = datas.reduce((a, b) => (b.ano * 400 + b.mes * 32 + b.dia > a.ano * 400 + a.mes * 32 + a.dia ? b : a));
-  const mes = `${ultima.ano}-${String(ultima.mes).padStart(2, '0')}`;
-  return ultima.dia < DIA_FECHAMENTO ? somarMeses(mes, -1) : mes;
+const mesDaCompra = (d, origem) => {
+  const mes = `${d.ano}-${String(d.mes).padStart(2, '0')}`;
+  return origem === 'cartao' && d.dia < DIA_FECHAMENTO ? somarMeses(mes, -1) : mes;
+};
+// { mês: quantidade } das movimentações do arquivo
+function mesesDoArquivo(a) {
+  const meses = new Map();
+  for (const t of a.extrato.transacoes) if (t.data) meses.set(mesDaCompra(t.data, a.origem), (meses.get(mesDaCompra(t.data, a.origem)) || 0) + 1);
+  return [...meses.entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1));
 }
 
 function avisosArquivo(a) {
+  const meses = mesesDoArquivo(a);
+  const nomes = meses.map(([m]) => nomeMes(m)).join(' e ');
+  const info = meses.length
+    ? `<div class="small text-2" style="grid-column:1/-1">Vai para ${meses.length === 1 ? `<b>${nomes}</b>` : meses.map(([m, n]) => `<b>${nomeMes(m)}</b> (${n})`).join(', ')}${a.origem === 'cartao' ? ' · cartão fecha dia 7: compras do dia 1 ao 6 contam no mês anterior' : ' · pela data de cada movimentação'}</div>`
+    : '';
   const avisos = [];
   if (a.total && a.jaLancados === a.total) {
-    avisos.push(`Todas as ${a.total} movimentações deste arquivo já estão na planilha: parece um arquivo que já foi importado${a.origem === 'cartao' && mesDoCiclo(a.extrato) ? ` (é a fatura de ${nomeMes(mesDoCiclo(a.extrato))})` : ''}. Confira se baixou o arquivo certo no banco.`);
+    avisos.push(`Todas as ${a.total} movimentações deste arquivo já estão na planilha: parece um arquivo que já foi importado${nomes ? ` (é de ${nomes})` : ''}. Confira se baixou o arquivo certo no banco.`);
   }
-  const ciclo = a.origem === 'cartao' ? mesDoCiclo(a.extrato) : null;
-  if (ciclo && ciclo !== a.mesFatura) {
-    avisos.push(`As compras deste arquivo são do ciclo de ${nomeMes(ciclo)}, mas o mês escolhido é ${nomeMes(a.mesFatura)}. <button class="btn btn-sm" data-arq-ciclo="${escapeHtml(ciclo)}" data-arq-i="${imp.arquivos.indexOf(a)}">Usar ${nomeMes(ciclo)}</button>`);
-  }
-  return avisos.map((t) => `<div class="aviso-arquivo small" style="grid-column:1/-1">⚠ ${t}</div>`).join('');
+  return info + avisos.map((t) => `<div class="aviso-arquivo small" style="grid-column:1/-1">⚠ ${t}</div>`).join('');
 }
 
 function linhaArquivo(a, i) {
@@ -214,12 +206,6 @@ function linhaArquivo(a, i) {
     </select>
     <select class="select select-sm" data-arq-inst="${i}" aria-label="Banco">${INSTITUICOES.map((n) => `<option ${n === a.instituicao ? 'selected' : ''}>${n}</option>`).join('')}</select>
     <button class="btn btn-sm btn-ghost" data-arq-remover="${i}">Remover</button>
-    ${
-      a.origem === 'cartao'
-        ? `<label class="small text-2" style="grid-column:1/-1;display:flex;align-items:center;gap:8px">Mês da fatura (vale para todas as compras do arquivo)
-        <select class="select select-sm" style="width:auto" data-arq-mes="${i}">${[...new Set([...[-3, -2, -1, 0].map((n) => somarMeses(mesAtual(), n)), a.mesFatura])].sort().map((m) => `<option value="${m}" ${m === a.mesFatura ? 'selected' : ''}>${nomeMes(m)}</option>`).join('')}</select></label>`
-        : ''
-    }
     ${avisosArquivo(a)}
   </div>`;
 }
@@ -234,8 +220,7 @@ async function adicionarArquivos(arquivos, app) {
       const texto = decodificar(await f.arrayBuffer());
       const extrato = lerExtrato(texto, f.name);
       if (!extrato.transacoes.length) throw new Error('Nenhuma movimentação encontrada no arquivo.');
-      // A fatura inteira conta para um mês só: o do ciclo das compras (sem datas, o mês anterior)
-      imp.arquivos.push({ nome: f.name, tamanho: f.size, extrato, origem: extrato.origem, instituicao: extrato.instituicao || config.instituicaoCartao, mesFatura: mesDoCiclo(extrato) || somarMeses(mesAtual(), -1) });
+      imp.arquivos.push({ nome: f.name, tamanho: f.size, extrato, origem: extrato.origem, instituicao: extrato.instituicao || config.instituicaoCartao });
     } catch (e) {
       imp.arquivos.push({ nome: f.name, tamanho: f.size, erro: e.message });
     }
@@ -260,7 +245,8 @@ function reclassificar(app) {
   imp.lancamentos = [];
   for (const a of imp.arquivos) {
     if (a.erro) continue;
-    const extrato = { ...a.extrato, origem: a.origem, instituicao: a.instituicao, mesFatura: a.origem === 'cartao' ? a.mesFatura : null };
+    // sem mês fixo: cada compra vai pelo dia em que foi feita (com o fechamento do cartão no dia 7)
+    const extrato = { ...a.extrato, origem: a.origem, instituicao: a.instituicao, mesFatura: null };
     const lista = cls.classificarExtrato(extrato);
     // arquivo que já foi importado inteiro (ex.: baixou de novo a fatura do mês anterior)
     const relevantes = lista.filter((l) => l.jaLancado || l.destino !== 'IGNORAR'); // pagamento da fatura nunca é lançado

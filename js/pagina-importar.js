@@ -143,7 +143,15 @@ function passoArquivos(el, app) {
     imp.mesFixas = e.target.value;
     imp.fixas = null;
   });
-  $('#avancar', el).addEventListener('click', () => irPara(1, app));
+  $('#avancar', el).addEventListener('click', () => {
+    const semBanco = imp.arquivos.findIndex((a) => !a.erro && !a.instituicao);
+    if (semBanco >= 0) {
+      toast(`Escolha de qual ${imp.arquivos[semBanco].origem === 'cartao' ? 'cartão' : 'banco'} é “${imp.arquivos[semBanco].nome}”`, 'erro', 5000);
+      $(`[data-arq-inst="${semBanco}"]`, el)?.focus();
+      return;
+    }
+    irPara(1, app);
+  });
 
   for (const s of $$('[data-arq-origem]', el)) {
     s.addEventListener('change', () => {
@@ -153,7 +161,9 @@ function passoArquivos(el, app) {
   }
   for (const s of $$('[data-arq-inst]', el)) {
     s.addEventListener('change', () => {
-      imp.arquivos[+s.dataset.arqInst].instituicao = s.value;
+      let banco = s.value;
+      if (banco === '__outro') banco = (prompt('Nome do banco ou cartão (ex.: Inter, C6, Santander)') || '').trim().toUpperCase();
+      imp.arquivos[+s.dataset.arqInst].instituicao = banco;
       reclassificar(app);
     });
   }
@@ -180,7 +190,12 @@ function mesesDoArquivo(a) {
   return [...meses.entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1));
 }
 
+let bancosUsados = []; // bancos que já aparecem na planilha (opções da pergunta "Qual cartão?")
+
 function avisosArquivo(a) {
+  if (!a.instituicao) {
+    return `<div class="aviso-arquivo small" style="grid-column:1/-1">${a.origem === 'cartao' ? 'De qual cartão é esta fatura?' : 'De qual banco é este extrato?'} Escolha ao lado para ler as ${a.extrato.transacoes.length} movimentações${a.detectado ? ` (pelo arquivo, parece ser ${escapeHtml(a.detectado)})` : ''}.</div>`;
+  }
   const meses = mesesDoArquivo(a);
   const nomes = meses.map(([m]) => nomeMes(m)).join(' e ');
   const info = meses.length
@@ -204,7 +219,11 @@ function linhaArquivo(a, i) {
       <option value="cartao" ${a.origem === 'cartao' ? 'selected' : ''}>Fatura do cartão</option>
       <option value="conta" ${a.origem === 'conta' ? 'selected' : ''}>Extrato da conta</option>
     </select>
-    <select class="select select-sm" data-arq-inst="${i}" aria-label="Banco">${INSTITUICOES.map((n) => `<option ${n === a.instituicao ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    <select class="select select-sm ${a.instituicao ? '' : 'falta'}" data-arq-inst="${i}" aria-label="${a.origem === 'cartao' ? 'De qual cartão é esta fatura' : 'De qual banco é este extrato'}">
+      <option value="">${a.origem === 'cartao' ? 'Qual cartão?' : 'Qual banco?'}</option>
+      ${[...new Set([...INSTITUICOES, ...bancosUsados, a.instituicao].filter(Boolean))].map((n) => `<option value="${escapeHtml(n)}" ${n === a.instituicao ? 'selected' : ''}>${escapeHtml(n)}${n === a.detectado ? ' (parece ser)' : ''}</option>`).join('')}
+      <option value="__outro">+ Outro…</option>
+    </select>
     <button class="btn btn-sm btn-ghost" data-arq-remover="${i}">Remover</button>
     ${avisosArquivo(a)}
   </div>`;
@@ -220,7 +239,8 @@ async function adicionarArquivos(arquivos, app) {
       const texto = decodificar(await f.arrayBuffer());
       const extrato = lerExtrato(texto, f.name);
       if (!extrato.transacoes.length) throw new Error('Nenhuma movimentação encontrada no arquivo.');
-      imp.arquivos.push({ nome: f.name, tamanho: f.size, extrato, origem: extrato.origem, instituicao: extrato.instituicao || config.instituicaoCartao });
+      // o banco/cartão é sempre perguntado: a detecção pelo arquivo só aparece como dica ("parece ser")
+      imp.arquivos.push({ nome: f.name, tamanho: f.size, extrato, origem: extrato.origem, instituicao: '', detectado: extrato.instituicao || '' });
     } catch (e) {
       imp.arquivos.push({ nome: f.name, tamanho: f.size, erro: e.message });
     }
@@ -243,8 +263,9 @@ function reclassificar(app) {
   const dadosCls = app.estado.dados;
   const cls = criarClassificador({ ...dadosCls, receitas: [...dadosCls.receitas, ...(dadosCls.entradasEmprestimo || [])], titulares: config.titulares });
   imp.lancamentos = [];
+  bancosUsados = [...new Set([...(dadosCls.despesas || []), ...(dadosCls.receitas || [])].map((l) => (l.instituicao || '').trim().toUpperCase()).filter(Boolean))];
   for (const a of imp.arquivos) {
-    if (a.erro) continue;
+    if (a.erro || !a.instituicao) continue; // só lê as movimentações depois de saber de qual cartão/banco é o arquivo
     // sem mês fixo: cada compra vai pelo dia em que foi feita (com o fechamento do cartão no dia 7)
     const extrato = { ...a.extrato, origem: a.origem, instituicao: a.instituicao, mesFatura: null };
     const lista = cls.classificarExtrato(extrato);

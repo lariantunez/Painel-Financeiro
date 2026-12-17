@@ -385,10 +385,15 @@ function desfazer_(lote) {
     const iId = cab.indexOf('ID_IMPORTACAO');
     if (iId < 0 || aba.getLastRow() < 2) return;
     const col = aba.getRange(2, iId + 1, aba.getLastRow() - 1, 1).getValues();
-    for (let l = col.length - 1; l >= 0; l--) {
-      if (ids.has(String(col[l][0]))) {
-        aba.deleteRow(l + 2);
-        removidas++;
+    // apaga em blocos de linhas seguidas (uma importação fica junta no fim da aba): linha a linha estourava o tempo do Google
+    let fim = -1;
+    for (let l = col.length - 1; l >= -1; l--) {
+      const apagar = l >= 0 && ids.has(String(col[l][0]));
+      if (apagar && fim < 0) fim = l;
+      if (!apagar && fim >= 0) {
+        aba.deleteRows(l + 3, fim - l);
+        removidas += fim - l;
+        fim = -1;
       }
     }
   });

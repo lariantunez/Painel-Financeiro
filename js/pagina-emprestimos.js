@@ -59,8 +59,8 @@ export function renderEmprestimos(raiz, app) {
       ${kpi('Pago em empréstimos este mês', pagoNoMes, 'entra nas despesas do mês')}
     </section>
 
-    ${secao('Eu devo', 'Peguei emprestado · cada pagamento vira uma despesa do mês', devo, 'Nenhum empréstimo em aberto.')}
-    ${secao('Me devem', 'Emprestei ou paguei por alguém · cada valor recebido entra como reembolso', meDevem, 'Ninguém te deve no momento.')}
+    ${secao('Eu devo', 'Peguei emprestado · cada pagamento vira uma despesa do mês', devo, 'Nenhum empréstimo em aberto.', DIRECOES.PEGUEI)}
+    ${secao('Me devem', 'Emprestei ou paguei por alguém · cada valor recebido entra como reembolso', meDevem, 'Ninguém te deve no momento.', DIRECOES.EMPRESTEI)}
     ${fechados.length ? `<details class="card emp-fechados"><summary>Quitados e encerrados <span class="badge">${fechados.length}</span></summary>${fechados.map((x) => cartaoEmprestimo(x)).join('')}</details>` : ''}
     <p class="small muted" style="margin-top:12px">Dica: no Importar, dê à entrada do dinheiro o nome <b>“Empréstimo Fulano”</b> (não conta como renda), aos pagamentos <b>“Pagamento Empréstimo Fulano”</b> e ao que receber de volta <b>“Reembolso Fulano”</b> — eles são somados aqui automaticamente.</p>`;
 
@@ -78,9 +78,10 @@ function kpi(rotuloKpi, valor, info, cor = '') {
   return `<div class="card kpi"><div class="rotulo">${escapeHtml(rotuloKpi)}</div><div class="valor ${valor > 0.005 ? cor : ''}">${moeda(valor)}</div><div class="delta">${escapeHtml(info)}</div></div>`;
 }
 
-function secao(titulo, sub, lista, vazio) {
+function secao(titulo, sub, lista, vazio, direcao) {
+  const botao = `<button class="btn btn-sm ${lista.length ? '' : 'btn-primario'}" data-novo-dir="${direcao}">+ Cadastrar</button>`;
   return `<section class="card" style="margin-bottom:12px">
-    <div class="card-titulo"><h2>${titulo}</h2><span class="sub">${sub}</span></div>
+    <div class="card-titulo emp-secao-titulo"><div><h2>${titulo}</h2><span class="sub">${sub}</span></div>${botao}</div>
     ${lista.length ? lista.map((x) => cartaoEmprestimo(x)).join('') : `<div class="vazio" style="padding:8px 0">${vazio}</div>`}
   </section>`;
 }
@@ -225,6 +226,16 @@ function ligar(raiz, app, itens) {
     app.renderizar();
     $('#emp-pessoa', raiz)?.focus();
   });
+  // "+ Cadastrar" de cada seção: abre o formulário já em "Peguei" ou "Emprestei" e leva até ele
+  for (const b of $$('[data-novo-dir]', raiz)) {
+    b.addEventListener('click', () => {
+      novoAberto = true;
+      direcaoNova = b.dataset.novoDir;
+      app.renderizar();
+      $('#emp-form-novo', raiz)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      $('#emp-pessoa', raiz)?.focus({ preventScroll: true });
+    });
+  }
   for (const b of $$('[data-direcao]', raiz)) {
     b.addEventListener('click', () => {
       direcaoNova = b.dataset.direcao;

@@ -600,6 +600,8 @@ code, .mono { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; f
 .passo-a-passo { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--text-2); }
 
 /* ───────────── Empréstimos ───────────── */
+.emp-secao-titulo { align-items: flex-start; gap: 12px; }
+.emp-secao-titulo > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .kpis.kpis-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .emp-item { padding: 12px 0; border-top: 1px solid var(--border); }
 .emp-item:first-of-type { border-top: 0; }

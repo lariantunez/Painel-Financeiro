@@ -3,9 +3,9 @@
 
 import { moeda, pct, escapeHtml, mesAtual, dataBR, mesRefBR, parseValor, arred, formatarDescricao, rotulo } from './util.js';
 import { enviar, backendConfigurado } from './api.js';
-import { valoresUsados } from './model.js';
+import { valoresUsados, normalizarDespesa, normalizarReceita } from './model.js';
 import { FORMAS, FORMAS_RECEITA } from './classifier.js';
-import { DIRECOES, JUROS, movimentosDe, situacao, totalCombinado, nomePagamento, nomeRecebimento, nomeEntrada } from './emprestimos.js';
+import { DIRECOES, JUROS, movimentosDe, situacao, totalCombinado, nomePagamento, nomeRecebimento, nomeEntrada, normalizarEmprestimo, ehEntradaDeEmprestimo } from './emprestimos.js';
 import { toast, $, $$ } from './ui.js';
 
 let novoAberto = false;
@@ -205,19 +205,36 @@ function linhaReceita({ tipo, titular, valor, iso, forma, banco, id }) {
 function ligar(raiz, app, itens) {
   ctxDados = app.estado.dados;
   const val = (sel) => $(sel, raiz)?.value ?? '';
-  const salvar = async (botao, fn, ok) => {
-    if (salvando) return;
+  // Grava e mostra na hora (local), sem esperar reler a planilha inteira, que pode levar mais de um minuto;
+  // a releitura vem em segundo plano. Se a conexão cair depois de o Google gravar, "conferir" evita um falso erro.
+  const salvar = async (botao, fn, ok, { local, conferir } = {}) => {
+    if (salvando) return toast('Ainda salvando o anterior… aguarde um instante');
     salvando = true;
     botao.disabled = true;
+    const textoBotao = botao.textContent;
+    botao.textContent = 'Salvando…';
+    const concluir = () => {
+      salvando = false;
+      local?.(app.estado.dados);
+      toast(ok);
+      app.renderizar();
+      app.recarregar({ silencioso: true });
+    };
     try {
       await fn();
-      toast(ok);
-      await app.recarregar();
+      concluir();
     } catch (err) {
+      if (conferir) {
+        await app.recarregar({ silencioso: true });
+        if (conferir(app.estado.dados)) {
+          concluir();
+          return;
+        }
+      }
+      salvando = false;
       toast(err.message, 'erro', 6000);
       botao.disabled = false;
-    } finally {
-      salvando = false;
+      botao.textContent = textoBotao;
     }
   };
 
@@ -289,10 +306,15 @@ function ligar(raiz, app, itens) {
         corpo.despesas = [linhaDespesa({ ...comum, nome: `Empréstimo para ${pessoa}`, tipo: val('#emp-tipo') || tipoDosPagamentos() })];
       }
     }
-    salvar(ev.currentTarget, async () => {
-      await enviar('emprestimo', corpo);
-      novoAberto = false;
-    }, 'Empréstimo salvo');
+    salvar(ev.currentTarget, () => enviar('emprestimo', corpo), 'Empréstimo salvo', {
+      local: (dados) => {
+        novoAberto = false;
+        if (!dados.emprestimos.some((x) => x.id === id)) dados.emprestimos.push(normalizarEmprestimo(corpo.emprestimo));
+        for (const d of corpo.despesas || []) dados.despesas.push(normalizarDespesa(d));
+        for (const r of corpo.receitas || []) (ehEntradaDeEmprestimo(normalizarReceita(r)) ? dados.entradasEmprestimo : dados.receitas).push(normalizarReceita(r));
+      },
+      conferir: (dados) => dados.emprestimos.some((x) => x.id === id),
+    });
   });
 
   // Cartões
@@ -319,11 +341,17 @@ function ligar(raiz, app, itens) {
     const corpo = peguei
       ? { despesas: [linhaDespesa({ ...comum, nome: nomePagamento(e.pessoa), tipo: tipoDosPagamentos() })], descricao: `Pagamento do empréstimo — ${e.pessoa}` }
       : { receitas: [linhaReceita({ ...comum, tipo: nomeRecebimento(e.pessoa), titular: val('#pg-titular') })], descricao: `Recebimento do empréstimo — ${e.pessoa}` };
-    salvar(ev.currentTarget, async () => {
-      await enviar('lancar', corpo);
-      pagandoId = null;
-      historicoAberto.add(e.id);
-    }, peguei ? 'Pagamento registrado' : 'Recebimento registrado');
+    const idLinha = (corpo.despesas || corpo.receitas)[0].ID_IMPORTACAO;
+    salvar(ev.currentTarget, () => enviar('lancar', corpo), peguei ? 'Pagamento registrado' : 'Recebimento registrado', {
+      local: (dados) => {
+        pagandoId = null;
+        historicoAberto.add(e.id);
+        if ([...dados.despesas, ...dados.receitas].some((x) => x.id === idLinha)) return;
+        for (const d of corpo.despesas || []) dados.despesas.push(normalizarDespesa(d));
+        for (const r of corpo.receitas || []) dados.receitas.push(normalizarReceita(r));
+      },
+      conferir: (dados) => [...dados.despesas, ...dados.receitas].some((x) => x.id === idLinha),
+    });
   });
   for (const b of $$('[data-historico]', raiz)) {
     b.addEventListener('click', () => {
@@ -336,14 +364,24 @@ function ligar(raiz, app, itens) {
   for (const b of $$('[data-encerrar]', raiz)) {
     b.addEventListener('click', (ev) => {
       const item = itens.find((x) => x.e.id === b.dataset.encerrar);
-      salvar(ev.currentTarget, () => enviar('alterarEmprestimo', { id: item.e.id, campos: { ENCERRADO: item.e.encerrado ? '' : 'SIM' } }), item.e.encerrado ? 'Empréstimo reaberto' : 'Empréstimo encerrado');
+      const encerrar = !item.e.encerrado;
+      salvar(ev.currentTarget, () => enviar('alterarEmprestimo', { id: item.e.id, campos: { ENCERRADO: encerrar ? 'SIM' : '' } }), encerrar ? 'Empréstimo encerrado' : 'Empréstimo reaberto', {
+        local: (dados) => {
+          const e = dados.emprestimos.find((x) => x.id === item.e.id);
+          if (e) e.encerrado = encerrar;
+        },
+      });
     });
   }
   for (const b of $$('[data-excluir]', raiz)) {
     b.addEventListener('click', (ev) => {
       const item = itens.find((x) => x.e.id === b.dataset.excluir);
       if (!confirm(`Excluir o empréstimo de ${item.e.pessoa}? Os pagamentos já lançados continuam na planilha.`)) return;
-      salvar(ev.currentTarget, () => enviar('alterarEmprestimo', { id: item.e.id, excluir: true }), 'Empréstimo excluído');
+      salvar(ev.currentTarget, () => enviar('alterarEmprestimo', { id: item.e.id, excluir: true }), 'Empréstimo excluído', {
+        local: (dados) => {
+          dados.emprestimos = dados.emprestimos.filter((x) => x.id !== item.e.id);
+        },
+      });
     });
   }
 }

@@ -49,8 +49,15 @@ export function movimentosDe(emprestimos, dados) {
     contagem.set(chave, (contagem.get(chave) || 0) + 1);
     unicoPorNome.set(chave, e);
   }
+  const direcaoDe = new Map(emprestimos.map((e) => [e.id, e.direcao]));
   const ligar = (l, direcao, nome) => {
-    if (l.emprestimoId && porId.has(l.emprestimoId)) return porId.get(l.emprestimoId).push(l);
+    // Só abate o que vai no sentido de quitar: no "Eu devo", despesas (o que você paga); no "Me devem",
+    // receitas (o que te devolvem). A saída do dinheiro emprestado (despesa) ou a entrada (receita) também
+    // levam o ID do empréstimo, mas não são pagamento.
+    if (l.emprestimoId && porId.has(l.emprestimoId)) {
+      if (direcaoDe.get(l.emprestimoId) === direcao) porId.get(l.emprestimoId).push(l);
+      return;
+    }
     if (l.emprestimoId) return;
     for (const [chave, e] of unicoPorNome) {
       if (!chave.startsWith(direcao) || contagem.get(chave) !== 1) continue;

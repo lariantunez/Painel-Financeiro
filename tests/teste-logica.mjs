@@ -203,6 +203,13 @@ console.log('empréstimos');
     assert.equal(ehEntradaDeEmprestimo({ tipo: 'Empréstimo Joao' }), true);
     assert.equal(ehEntradaDeEmprestimo({ tipo: 'Reembolso Ana' }), false);
   });
+  teste('A saída do dinheiro emprestado não conta como pagamento', () => {
+    const emp = [{ ...base, id: 'E5', direcao: 'EMPRESTEI', pessoa: 'Fulana', valor: 88 }];
+    const dados = { despesas: [{ nome: 'Empréstimo para Fulana', valor: 88, emprestimoId: 'E5', mesRef: '2026-12' }], receitas: [] };
+    const m = movimentosDe(emp, dados);
+    assert.equal(m.get('E5').length, 0);
+    assert.equal(situacao(emp[0], m.get('E5'), '2026-12').falta, 88);
+  });
   teste('Lê a linha da aba Emprestimos', () => {
     const e = normalizarEmprestimo({ ID: 'E9', DIRECAO: 'emprestei', PESSOA: 'Ana', DATA: '05/03/2026', VALOR: 'R$ 1.234,50', JUROS_TIPO: 'PERCENTUAL_MES', JUROS: '2,5', ENCERRADO: '' });
     assert.equal(e.direcao, 'EMPRESTEI');

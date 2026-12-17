@@ -289,6 +289,7 @@ export const FILTROS = {
   categoria: { rotulo: 'Categoria', valor: (d) => (rotulo(d.categoria) === 'FIXO' ? 'FIXO' : 'VARIAVEL') },
   recorrencia: { rotulo: 'Recorrência', valor: (d) => (d.recorrencia === 'MENSAL' ? 'MENSAL' : 'EVENTUAL') },
   forma: { rotulo: 'Forma', valor: (d) => grupoForma(d.forma) },
+  instituicao: { rotulo: 'Banco', valor: (d) => rotulo(d.instituicao) },
   status: { rotulo: 'Status', valor: (d) => rotulo(d.status) },
   // compras parceladas que ainda terão parcela no mês escolhido (clique no gráfico de parcelamentos)
   parcelasEm: { rotulo: 'Parcelas em', aceita: (d, mes) => !!d.mesRef && ehParcelado(d) && terminaEm(d) >= mes },

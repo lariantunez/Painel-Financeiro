@@ -163,6 +163,12 @@ function passoArquivos(el, app) {
       reclassificar(app);
     });
   }
+  for (const b of $$('[data-arq-ciclo]', el)) {
+    b.addEventListener('click', () => {
+      imp.arquivos[+b.dataset.arqI].mesFatura = b.dataset.arqCiclo;
+      reclassificar(app);
+    });
+  }
   for (const b of $$('[data-arq-remover]', el)) {
     b.addEventListener('click', () => {
       imp.arquivos.splice(+b.dataset.arqRemover, 1);
@@ -170,6 +176,29 @@ function passoArquivos(el, app) {
     });
   }
   for (const b of $$('[data-desfazer]', el)) b.addEventListener('click', () => desfazer(b, app));
+}
+
+// Mês da fatura pelas datas das compras: o ciclo vai do dia de fechamento (7) até o dia 6 do mês seguinte.
+// Usa a compra mais recente (parcelas antigas podem vir com a data da compra original).
+const DIA_FECHAMENTO = 7;
+function mesDoCiclo(extrato) {
+  const datas = extrato.transacoes.map((t) => t.data).filter(Boolean);
+  if (!datas.length) return null;
+  const ultima = datas.reduce((a, b) => (b.ano * 400 + b.mes * 32 + b.dia > a.ano * 400 + a.mes * 32 + a.dia ? b : a));
+  const mes = `${ultima.ano}-${String(ultima.mes).padStart(2, '0')}`;
+  return ultima.dia < DIA_FECHAMENTO ? somarMeses(mes, -1) : mes;
+}
+
+function avisosArquivo(a) {
+  const avisos = [];
+  if (a.total && a.jaLancados === a.total) {
+    avisos.push(`Todas as ${a.total} movimentações deste arquivo já estão na planilha: parece um arquivo que já foi importado${a.origem === 'cartao' && mesDoCiclo(a.extrato) ? ` (é a fatura de ${nomeMes(mesDoCiclo(a.extrato))})` : ''}. Confira se baixou o arquivo certo no banco.`);
+  }
+  const ciclo = a.origem === 'cartao' ? mesDoCiclo(a.extrato) : null;
+  if (ciclo && ciclo !== a.mesFatura) {
+    avisos.push(`As compras deste arquivo são do ciclo de ${nomeMes(ciclo)}, mas o mês escolhido é ${nomeMes(a.mesFatura)}. <button class="btn btn-sm" data-arq-ciclo="${escapeHtml(ciclo)}" data-arq-i="${imp.arquivos.indexOf(a)}">Usar ${nomeMes(ciclo)}</button>`);
+  }
+  return avisos.map((t) => `<div class="aviso-arquivo small" style="grid-column:1/-1">⚠ ${t}</div>`).join('');
 }
 
 function linhaArquivo(a, i) {
@@ -188,9 +217,10 @@ function linhaArquivo(a, i) {
     ${
       a.origem === 'cartao'
         ? `<label class="small text-2" style="grid-column:1/-1;display:flex;align-items:center;gap:8px">Mês da fatura (vale para todas as compras do arquivo)
-        <select class="select select-sm" style="width:auto" data-arq-mes="${i}">${[-3, -2, -1, 0].map((n) => somarMeses(mesAtual(), n)).map((m) => `<option value="${m}" ${m === a.mesFatura ? 'selected' : ''}>${nomeMes(m)}</option>`).join('')}</select></label>`
+        <select class="select select-sm" style="width:auto" data-arq-mes="${i}">${[...new Set([...[-3, -2, -1, 0].map((n) => somarMeses(mesAtual(), n)), a.mesFatura])].sort().map((m) => `<option value="${m}" ${m === a.mesFatura ? 'selected' : ''}>${nomeMes(m)}</option>`).join('')}</select></label>`
         : ''
     }
+    ${avisosArquivo(a)}
   </div>`;
 }
 
@@ -204,8 +234,8 @@ async function adicionarArquivos(arquivos, app) {
       const texto = decodificar(await f.arrayBuffer());
       const extrato = lerExtrato(texto, f.name);
       if (!extrato.transacoes.length) throw new Error('Nenhuma movimentação encontrada no arquivo.');
-      // A fatura inteira conta para o mês anterior, mesmo com compras feitas no mês atual
-      imp.arquivos.push({ nome: f.name, tamanho: f.size, extrato, origem: extrato.origem, instituicao: extrato.instituicao || config.instituicaoCartao, mesFatura: somarMeses(mesAtual(), -1) });
+      // A fatura inteira conta para um mês só: o do ciclo das compras (sem datas, o mês anterior)
+      imp.arquivos.push({ nome: f.name, tamanho: f.size, extrato, origem: extrato.origem, instituicao: extrato.instituicao || config.instituicaoCartao, mesFatura: mesDoCiclo(extrato) || somarMeses(mesAtual(), -1) });
     } catch (e) {
       imp.arquivos.push({ nome: f.name, tamanho: f.size, erro: e.message });
     }
@@ -231,7 +261,12 @@ function reclassificar(app) {
   for (const a of imp.arquivos) {
     if (a.erro) continue;
     const extrato = { ...a.extrato, origem: a.origem, instituicao: a.instituicao, mesFatura: a.origem === 'cartao' ? a.mesFatura : null };
-    for (const l of cls.classificarExtrato(extrato)) imp.lancamentos.push(editados.get(l.id) || l);
+    const lista = cls.classificarExtrato(extrato);
+    // arquivo que já foi importado inteiro (ex.: baixou de novo a fatura do mês anterior)
+    const relevantes = lista.filter((l) => l.jaLancado || l.destino !== 'IGNORAR'); // pagamento da fatura nunca é lançado
+    a.jaLancados = relevantes.filter((l) => l.jaLancado).length;
+    a.total = relevantes.length;
+    for (const l of lista) imp.lancamentos.push(editados.get(l.id) || l);
   }
   for (const l of imp.lancamentos) if (l.possivelDuplicado && l.excluir === undefined) l.excluir = true;
   app.renderizar();
@@ -548,6 +583,9 @@ function opcoes(lista, atual, vazio) {
   return `${vazio ? `<option value="">${vazio}</option>` : ''}${temAtual ? '' : `<option selected>${escapeHtml(atual)}</option>`}${lista.map((t) => `<option ${t === atual ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}`;
 }
 
+// Estorno na fatura do cartão abate o crédito (despesa negativa): se virasse receita, o total do cartão não bateria com a fatura
+const estornoDoCartao = (l) => l.origem === 'cartao' && l.tx?.entrada;
+
 function linhaRevisao(l, i, ctx) {
   const ignorado = l.destino === 'IGNORAR' || l.excluir;
   const travado = l.jaLancado;
@@ -585,7 +623,7 @@ function linhaRevisao(l, i, ctx) {
     <div class="num ${l.valor < 0 ? 'pos' : ''}" style="text-align:right">${moeda(l.valor)}</div>
     <select class="select select-sm" data-c="destino" ${dis} aria-label="Destino">
       <option value="DESPESA" ${l.destino === 'DESPESA' ? 'selected' : ''}>Despesa</option>
-      <option value="RECEITA" ${l.destino === 'RECEITA' ? 'selected' : ''}>Receita</option>
+      ${estornoDoCartao(l) && l.destino !== 'RECEITA' ? '' : `<option value="RECEITA" ${l.destino === 'RECEITA' ? 'selected' : ''}>Receita</option>`}
       <option value="IGNORAR" ${l.destino === 'IGNORAR' ? 'selected' : ''}>Ignorar</option>
     </select>
     ${campos}

@@ -660,9 +660,18 @@ function barraFormas(despesas) {
   if (!grupos.length) return '';
   const botao = (g) =>
     `<button class="${g.id === ativo ? 'ativo' : ''}" ${filtravel('forma', g.id, g.texto)} aria-pressed="${g.id === ativo}">${g.texto} <span class="num">${moeda(totais.get(g.id) || 0)}</span></button>`;
+  // Com um cartão escolhido, o total por banco mostra quanto veio de cada fatura (ex.: Nubank × Porto)
+  const porBanco = ativo ? [...somarPor(despesas.filter((d) => grupoForma(d.forma) === ativo), (d) => rotulo(d.instituicao) || 'SEM BANCO').entries()].filter(([, v]) => Math.abs(v) > 0.005).sort((a, b) => b[1] - a[1]) : [];
+  const bancoAtivo = filtrosAtuais.instituicao?.valor;
+  const bancos = porBanco.length > 1 || bancoAtivo
+    ? `<div class="por-banco"><span class="rotulo-formas">${ativo === 'CREDITO' ? 'Por cartão' : 'Por banco'}</span>${porBanco
+        .map(([b, v]) => `<button class="legenda-filtro ${b === bancoAtivo ? 'filtro-ativo' : ''} ${bancoAtivo && b !== bancoAtivo ? 'apagada' : ''}" ${filtravel('instituicao', b, capitalizarBanco(b))}>${escapeHtml(capitalizarBanco(b))} <b class="num">${moeda(v)}</b></button>`)
+        .join('')}</div>`
+    : '';
   return `<div class="barra-formas"><span class="rotulo-formas">Gastos no</span>
-    <div class="seg seg-formas"><button class="${ativo ? '' : 'ativo'}" ${ativo ? 'data-tirar="forma"' : ''} aria-pressed="${!ativo}">Todos</button>${grupos.map(botao).join('')}</div></div>`;
+    <div class="seg seg-formas"><button class="${ativo ? '' : 'ativo'}" ${ativo ? 'data-tirar="forma"' : ''} aria-pressed="${!ativo}">Todos</button>${grupos.map(botao).join('')}</div></div>${bancos}`;
 }
+const capitalizarBanco = (b) => b.charAt(0) + b.slice(1).toLowerCase();
 
 function renderComposicao(el, despesas) {
   const { fixo, variavel } = fixoVariavel(despesas);

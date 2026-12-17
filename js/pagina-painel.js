@@ -1,7 +1,7 @@
 // Tela principal: visão do mês.
 
 import { moeda, pct, nomeMes, somarMeses, MESES, MESES_LONGOS, escapeHtml, rotulo, mesAtual, RX_PARCELA, parseValor, arred, rotuloPeriodo, mesRefBR, formatarDescricao, lerParcela, comParcela } from './util.js';
-import { totaisMes, serieMeses, porTipo, fixoVariavel, contasAPagar, parcelamentos, maioresGastos, qualidade, tipoDe, mesmaDespesa, lancamentosSeguintes, nomeDaParcela, periodoAnterior, FILTROS, filtrarDespesas, mesesDoAno, somarPor, receitasDoAno, coresDosTipos, segmentosPorTipo, OUTROS, grupoDaDespesa } from './analise.js';
+import { totaisMes, serieMeses, porTipo, fixoVariavel, contasAPagar, parcelamentos, maioresGastos, qualidade, tipoDe, mesmaDespesa, lancamentosSeguintes, nomeDaParcela, periodoAnterior, FILTROS, filtrarDespesas, mesesDoAno, somarPor, receitasDoAno, coresDosTipos, segmentosPorTipo, OUTROS, grupoDaDespesa, nomeDoBanco } from './analise.js';
 import { sparkline, linhasSuaves, rosca, aneis } from './graficos.js';
 import { serieDe } from './fixas.js';
 import { graficoColunas, responsivo, legenda, linhaTooltip, mostrarTooltip, esconderTooltip, toast, $, $$, cabecalho, ordenar, ligarOrdenacao, dataOrdenavel } from './ui.js';
@@ -206,7 +206,7 @@ export function renderPainel(raiz, app) {
         <button class="btn btn-sm" id="limpar-filtros" ${temFiltro(app.estado) ? '' : 'disabled'} title="Volta para o mês atual e limpa o tipo, a busca e a ordenação das tabelas">Limpar filtros</button>
       </div>
     </div>
-    ${barraFormas(filtrarDespesas(totaisMes(dados, meses).despesas, filtros, ['forma']))}
+    ${barraBancos(filtrarDespesas(totaisMes(dados, meses).despesas, filtros, ['forma', 'banco']))}
 
     <section class="kpis">
       ${kpi('Receitas', COR_R, t.receita, ant.receita, `${t.qtdReceitas} lançamento(s)`, true, 'sp-receitas')}
@@ -281,6 +281,7 @@ export function renderPainel(raiz, app) {
 
   ligarSemTipo(raiz, semTipo, app);
   for (const b of $$('[data-tirar]', raiz)) b.addEventListener('click', () => app.tirarFiltro(b.dataset.tirar));
+  ligarBarraBancos(raiz, app);
   // Um único ouvinte: qualquer dado com data-filtro filtra a página (e desfaz ao clicar de novo)
   if (!raiz._filtrosLigados) {
     raiz._filtrosLigados = true;
@@ -673,23 +674,67 @@ function logoBanco(banco) {
   const s = SELOS_BANCO[rotulo(banco).replace(/[^A-Z0-9]/g, '')] || { cor: 'var(--accent)', texto: (banco || '?').charAt(0) };
   return `<span class="selo-banco" style="background:${s.cor}" title="${escapeHtml(banco)}" aria-hidden="true">${escapeHtml(s.texto)}</span>`;
 }
-function barraFormas(despesas) {
-  const grupos = new Map();
+// Gastos por banco: um bloco por banco (selo, nome e total) com as formas usadas nele.
+// Clicar no banco filtra tudo dele; clicar numa forma filtra só ela (o crédito de cada banco bate com a fatura daquele cartão)
+function barraBancos(despesas) {
+  const bancos = new Map();
   for (const d of despesas) {
     const g = grupoDaDespesa(d);
-    if (!grupos.has(g.id)) grupos.set(g.id, { ...g, total: 0 });
-    grupos.get(g.id).total += d.valor;
+    if (!bancos.has(g.banco)) bancos.set(g.banco, { banco: g.banco, total: 0, formas: new Map() });
+    const b = bancos.get(g.banco);
+    b.total += d.valor;
+    if (!b.formas.has(g.id)) b.formas.set(g.id, { ...g, total: 0 });
+    b.formas.get(g.id).total += d.valor;
   }
-  const ativo = filtrosAtuais.forma?.valor;
-  const lista = [...grupos.values()]
-    .filter((g) => Math.abs(g.total) > 0.005 || g.id === ativo)
-    .sort((a, b) => a.ordem - b.ordem || b.total - a.total);
-  if (ativo && !grupos.has(ativo)) lista.push({ id: ativo, texto: filtrosAtuais.forma.texto, total: 0, ordem: 9 });
+  const lista = [...bancos.values()].filter((b) => Math.abs(b.total) > 0.005).sort((a, b) => b.total - a.total);
   if (!lista.length) return '';
-  const botao = (g) =>
-    `<button class="${g.id === ativo ? 'ativo' : ''}" ${filtravel('forma', g.id, g.texto)} aria-pressed="${g.id === ativo}" aria-label="${escapeHtml(g.texto)}">${g.banco ? logoBanco(g.banco) : ''}${escapeHtml(g.curto || g.texto)} <span class="num">${moeda(g.total)}</span></button>`;
-  return `<div class="barra-formas"><span class="rotulo-formas">Gastos no</span>
-    <div class="seg seg-formas"><button class="${ativo ? '' : 'ativo'}" ${ativo ? 'data-tirar="forma"' : ''} aria-pressed="${!ativo}">Todos</button>${lista.map(botao).join('')}</div></div>`;
+  const formaAtiva = filtrosAtuais.forma?.valor;
+  const bancoAtivo = filtrosAtuais.banco?.valor || (formaAtiva ? [...bancos.values()].find((b) => b.formas.has(formaAtiva))?.banco : null);
+  const bloco = (b) => {
+    const formas = [...b.formas.values()].filter((f) => Math.abs(f.total) > 0.005).sort((x, y) => x.ordem - y.ordem);
+    const ativo = b.banco === bancoAtivo;
+    return `<div class="bloco-banco ${ativo ? 'ativo' : ''} ${bancoAtivo && !ativo ? 'apagada' : ''}">
+      <button class="bloco-banco-topo" data-sel-banco="${escapeHtml(b.banco)}" aria-pressed="${ativo && !formaAtiva}" title="${ativo && !formaAtiva ? 'Clique para tirar o filtro' : `Ver só ${escapeHtml(nomeDoBanco(b.banco))}`}">
+        ${b.banco === 'SEM BANCO' ? '' : logoBanco(b.banco)}<span class="bloco-banco-nome">${escapeHtml(b.banco === 'SEM BANCO' ? 'Sem banco' : nomeDoBanco(b.banco))}</span><b class="num">${moeda(b.total)}</b>
+      </button>
+      <div class="bloco-formas">${formas
+        .map((f) => `<button class="chip-forma ${f.id === formaAtiva ? 'ativo' : ''}" data-sel-forma="${escapeHtml(f.id)}" data-texto="${escapeHtml(f.texto)}" aria-pressed="${f.id === formaAtiva}" title="${f.id === formaAtiva ? 'Clique para tirar o filtro' : `Ver só ${escapeHtml(f.texto)}`}"><span>${escapeHtml(f.curto)}</span><b class="num">${moeda(f.total)}</b></button>`)
+        .join('')}</div>
+    </div>`;
+  };
+  return `<section class="bancos">
+    <div class="bancos-topo"><span class="rotulo-formas">Gastos por banco</span>${bancoAtivo ? '<button class="btn btn-ghost btn-sm" data-ver-todos-bancos>Ver todos</button>' : ''}</div>
+    <div class="bancos-grade">${lista.map(bloco).join('')}</div>
+  </section>`;
+}
+
+// Banco e forma são escolhas da mesma barra: escolher um troca o outro (nunca os dois de bancos diferentes)
+function ligarBarraBancos(raiz, app) {
+  const filtros = app.estado.filtros;
+  for (const b of $$('[data-sel-banco]', raiz)) {
+    b.addEventListener('click', () => {
+      const v = b.dataset.selBanco;
+      const ja = filtros.banco?.valor === v && !filtros.forma;
+      delete filtros.forma;
+      if (ja) delete filtros.banco;
+      else filtros.banco = { valor: v, texto: v === 'SEM BANCO' ? 'Sem banco' : nomeDoBanco(v) };
+      app.renderizar();
+    });
+  }
+  for (const b of $$('[data-sel-forma]', raiz)) {
+    b.addEventListener('click', () => {
+      const v = b.dataset.selForma;
+      delete filtros.banco;
+      if (filtros.forma?.valor === v) delete filtros.forma;
+      else filtros.forma = { valor: v, texto: b.dataset.texto };
+      app.renderizar();
+    });
+  }
+  $('[data-ver-todos-bancos]', raiz)?.addEventListener('click', () => {
+    delete filtros.forma;
+    delete filtros.banco;
+    app.renderizar();
+  });
 }
 
 function renderComposicao(el, despesas) {
@@ -862,7 +907,7 @@ function linhaDespesa(d, editavel) {
     <td class="opc">${editavel ? seletor('categoria', d) : texto('categoria')}</td>
     <td class="opc">${editavel ? seletor('recorrencia', d) : texto('recorrencia')}</td>
     <td class="text-2 opc opc-lg">${d.forma ? celula('forma', grupoDaDespesa(d).id, grupoDaDespesa(d).texto, escapeHtml(d.forma)) : ''}</td>
-    <td class="text-2 opc opc-lg"><span class="celula-banco">${d.instituicao ? `${logoBanco(d.instituicao)}${escapeHtml(nomeBanco(d.instituicao))}` : ''}</span></td><td class="tab opc opc-lg">${escapeHtml(d.parcelas && d.parcelas !== '1/1' ? d.parcelas : '')}</td>
+    <td class="text-2 opc opc-lg">${d.instituicao ? celula('banco', grupoDaDespesa(d).banco, nomeBanco(d.instituicao), `<span class="celula-banco">${logoBanco(d.instituicao)}${escapeHtml(nomeBanco(d.instituicao))}</span>`) : ''}</td><td class="tab opc opc-lg">${escapeHtml(d.parcelas && d.parcelas !== '1/1' ? d.parcelas : '')}</td>
     <td class="opc">${editavel ? seletor('status', d) : statusBadge(d.status)}</td><td class="num">${moeda(d.valor)}</td>
     ${editavel ? `<td class="acao-linha"><button class="btn btn-ghost btn-icone btn-sm" data-editar="${d._linha}" aria-label="Editar ${escapeHtml(d.nome)}" title="Editar" aria-expanded="${editando === d._linha}">✎</button></td>` : ''}</tr>`;
 }

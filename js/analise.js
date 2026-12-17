@@ -289,6 +289,7 @@ export const FILTROS = {
   categoria: { rotulo: 'Categoria', valor: (d) => (rotulo(d.categoria) === 'FIXO' ? 'FIXO' : 'VARIAVEL') },
   recorrencia: { rotulo: 'Recorrência', valor: (d) => (d.recorrencia === 'MENSAL' ? 'MENSAL' : 'EVENTUAL') },
   forma: { rotulo: 'Forma', valor: (d) => grupoDaDespesa(d).id },
+  banco: { rotulo: 'Banco', valor: (d) => grupoDaDespesa(d).banco },
   status: { rotulo: 'Status', valor: (d) => rotulo(d.status) },
   // compras parceladas que ainda terão parcela no mês escolhido (clique no gráfico de parcelamentos)
   parcelasEm: { rotulo: 'Parcelas em', aceita: (d, mes) => !!d.mesRef && ehParcelado(d) && terminaEm(d) >= mes },
@@ -296,7 +297,6 @@ export const FILTROS = {
 
 // Formas de pagamento agrupadas para o filtro do painel:
 // crédito separado por cartão (à vista + parcelado, para bater com cada fatura); débito e Pix juntos
-const GRUPOS_FIXOS = { DEBITO_PIX: 'Débito e Pix', BOLETO: 'Boleto', 'DEBITO EM CONTA': 'Débito em conta', OUTROS: 'Outras' };
 export function grupoForma(forma) {
   const f = rotulo(forma || '');
   if (f.startsWith('CREDITO')) return 'CREDITO';
@@ -305,18 +305,19 @@ export function grupoForma(forma) {
   if (f.includes('BOLETO')) return 'BOLETO';
   return 'OUTROS';
 }
-// { id, texto, curto, banco, ordem } do grupo da despesa. Crédito e débito/Pix saem por banco:
-// id "CREDITO NUBANK", texto "Crédito Nubank" (filtro), curto "Crédito" (botão, ao lado do logo do banco)
+// { id, texto, curto, banco, ordem } do grupo da despesa, sempre por banco:
+// id "CREDITO NUBANK", texto "Crédito Nubank" (etiqueta do filtro), curto "Crédito" (botão dentro do bloco do banco)
+const CURTOS = { CREDITO: 'Crédito', DEBITO_PIX: 'Débito', BOLETO: 'Boleto', 'DEBITO EM CONTA': 'Débito em conta', OUTROS: 'Outras' };
+const LONGOS = { ...CURTOS, DEBITO_PIX: 'Débito e Pix' };
+export const ORDEM_FORMAS = Object.keys(CURTOS);
 export function grupoDaDespesa(d) {
   const g = grupoForma(d.forma);
-  if (g === 'CREDITO' || g === 'DEBITO_PIX') {
-    const banco = rotulo(d.instituicao);
-    const curto = g === 'CREDITO' ? 'Crédito' : 'Débito';
-    const nomeBanco = banco ? ` ${banco.charAt(0)}${banco.slice(1).toLowerCase()}` : '';
-    return { id: `${g} ${banco}`.trim(), texto: `${g === 'CREDITO' ? 'Crédito' : 'Débito e Pix'}${nomeBanco}`, curto, banco, ordem: g === 'CREDITO' ? 0 : 1 };
-  }
-  return { id: g, texto: GRUPOS_FIXOS[g], curto: GRUPOS_FIXOS[g], banco: '', ordem: Object.keys(GRUPOS_FIXOS).indexOf(g) + 1 };
+  const banco = rotulo(d.instituicao) || 'SEM BANCO';
+  return { id: `${g} ${banco}`, forma: g, texto: `${LONGOS[g]} ${nomeDoBanco(banco)}`, curto: CURTOS[g], banco, ordem: ORDEM_FORMAS.indexOf(g) };
 }
+// (o código do banco vem sem acento: "ITAU" → "Itaú")
+const NOMES_BANCO = { ITAU: 'Itaú', 'SEM BANCO': 'sem banco', C6: 'C6', 'BANCO DO BRASIL': 'Banco do Brasil' };
+export const nomeDoBanco = (b) => NOMES_BANCO[b] || b.charAt(0) + b.slice(1).toLowerCase();
 
 const ehParcelado = (d) => rotulo(d.forma).includes('PARCELADO') && (parseParcela(d.parcelas)?.n || 0) > 1;
 const terminaEm = (d) => {

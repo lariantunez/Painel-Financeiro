@@ -508,18 +508,29 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
 .seg button + button { border-left: 1px solid var(--border-strong); }
 .seg button.ativo { background: var(--text); color: var(--bg); }
 
-/* Filtro por forma de pagamento, logo abaixo do título do período */
-.barra-formas { display: flex; align-items: center; gap: 8px; margin: -4px 0 12px; min-width: 0; }
+/* Gastos por banco, logo abaixo do título do período: um bloco por banco com as formas usadas nele */
 .rotulo-formas { font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .aviso-arquivo { background: var(--warning-soft); border-radius: var(--radius-sm); padding: 8px 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.seg-formas button { display: inline-flex; align-items: center; gap: 2px; }
+.bancos { margin: -6px 0 12px; }
+.bancos-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; margin-bottom: 4px; }
+.bancos-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.bloco-banco { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px 12px; box-shadow: var(--shadow); transition: opacity 0.15s, border-color 0.15s; }
+.bloco-banco.ativo { border-color: var(--accent); }
+.bloco-banco.apagada { opacity: 0.5; }
+.bloco-banco-topo { display: flex; align-items: center; width: 100%; gap: 0; background: none; border: 0; padding: 2px 0 8px; cursor: pointer; color: var(--text); font: inherit; text-align: left; }
+.bloco-banco-topo .selo-banco { min-width: 24px; height: 24px; font-size: 12px; margin-right: 8px; }
+.bloco-banco-nome { font-weight: 650; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bloco-banco-topo .num { font-size: 15px; }
+.bloco-formas { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-forma { display: inline-flex; align-items: baseline; gap: 6px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-2); border-radius: 999px; padding: 4px 10px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 500; }
+.chip-forma .num { color: var(--text); font-weight: 600; }
+.chip-forma:hover, .bloco-banco-topo:hover .bloco-banco-nome { color: var(--accent); }
+.chip-forma.ativo { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chip-forma.ativo .num { color: #fff; }
+.chip-forma:focus-visible, .bloco-banco-topo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .celula-banco { display: inline-flex; align-items: center; white-space: nowrap; }
 .celula-banco .selo-banco { min-width: 18px; height: 18px; font-size: 10px; }
 .selo-banco { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; margin-right: 6px; border-radius: 6px; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; flex: none; }
-.seg-formas { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-.seg-formas button { padding: 6px 12px; }
-.seg-formas button .num { color: var(--muted); font-weight: 400; margin-left: 4px; }
-.seg-formas button.ativo .num { color: inherit; opacity: 0.75; }
 
 .revisao-item {
   display: grid;

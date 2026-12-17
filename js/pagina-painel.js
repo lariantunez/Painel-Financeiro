@@ -859,7 +859,23 @@ const SELETORES = {
     opcoes: [['MENSAL', 'Mensal', 'mensal'], ['EVENTUAL', 'Eventual', '']],
     aviso: (d, v) => `“${d.nome}” agora é ${v === 'MENSAL' ? 'mensal' : 'eventual'}`,
   },
+  // banco: vale para todos os lançamentos da mesma despesa (como na edição pelo ✎); as opções vêm da planilha
+  instituicao: {
+    coluna: 'INSTITUICAO_FINANCEIRA',
+    rotulo: 'Banco',
+    propaga: true,
+    semRegra: true,
+    opcoes: [],
+    aviso: (d, v) => `“${d.nome}” agora é do ${nomeBanco(v)}`,
+  },
 };
+
+// Lista do banco na tabela: selo + nome, com a seta da lista ao passar o mouse
+function seletorBanco(d) {
+  const bancos = [...new Set([d.instituicao, ...valoresUsados(ctxTabela.app.estado.dados.despesas, 'instituicao'), ...BANCOS_PADRAO].map((b) => (b || '').trim()).filter(Boolean))];
+  return `<span class="celula-banco">${d.instituicao ? logoBanco(d.instituicao) : ''}<select class="banco-sel" data-sel-campo="instituicao" data-sel-linha="${d._linha}" aria-label="Banco de ${escapeHtml(d.nome)}" title="Trocar o banco">
+    ${d.instituicao ? '' : '<option value="" selected>—</option>'}${bancos.map((b) => `<option value="${escapeHtml(b)}" ${b === d.instituicao ? 'selected' : ''}>${escapeHtml(nomeBanco(b))}</option>`).join('')}</select></span>`;
+}
 
 function seletor(campo, d) {
   const { opcoes, rotulo: nomeCampo } = SELETORES[campo];
@@ -874,7 +890,7 @@ function ligarSeletores(el, linhas) {
   for (const s of $$('[data-sel-campo]', el)) {
     s.addEventListener('change', async () => {
       const campo = s.dataset.selCampo;
-      const { coluna, aviso, propaga } = SELETORES[campo];
+      const { coluna, aviso, propaga, semRegra } = SELETORES[campo];
       const d = linhas.find((x) => x._linha === +s.dataset.selLinha);
       const anterior = d[campo];
       const novo = s.value;
@@ -886,7 +902,7 @@ function ligarSeletores(el, linhas) {
         if (r.erros?.length && !r.alteradas) throw new Error(r.erros[0]);
         if (r.erros?.length) toast(`Alguns lançamentos não foram atualizados: ${r.erros[0]}`, 'erro', 8000);
         for (const x of alvos) x[campo] = campo === 'recorrencia' ? rotulo(novo) : novo;
-        if (propaga) await ensinar(d, { [campo]: campo === 'recorrencia' ? rotulo(novo) : novo });
+        if (propaga && !semRegra) await ensinar(d, { [campo]: campo === 'recorrencia' ? rotulo(novo) : novo });
         toast(alvos.length > 1 ? `${aviso(d, novo)} — ${alvos.length} lançamentos atualizados` : aviso(d, novo));
         ctxTabela.app.renderizar(); // atualiza também os quadros (contas a pagar, composição)
       } catch (err) {
@@ -907,7 +923,7 @@ function linhaDespesa(d, editavel) {
     <td class="opc">${editavel ? seletor('categoria', d) : texto('categoria')}</td>
     <td class="opc">${editavel ? seletor('recorrencia', d) : texto('recorrencia')}</td>
     <td class="text-2 opc opc-lg">${d.forma ? celula('forma', grupoDaDespesa(d).id, grupoDaDespesa(d).texto, escapeHtml(d.forma)) : ''}</td>
-    <td class="text-2 opc opc-lg">${d.instituicao ? celula('banco', grupoDaDespesa(d).banco, nomeBanco(d.instituicao), `<span class="celula-banco">${logoBanco(d.instituicao)}${escapeHtml(nomeBanco(d.instituicao))}</span>`) : ''}</td><td class="tab opc opc-lg">${escapeHtml(d.parcelas && d.parcelas !== '1/1' ? d.parcelas : '')}</td>
+    <td class="text-2 opc opc-lg">${editavel ? seletorBanco(d) : d.instituicao ? celula('banco', grupoDaDespesa(d).banco, nomeBanco(d.instituicao), `<span class="celula-banco">${logoBanco(d.instituicao)}${escapeHtml(nomeBanco(d.instituicao))}</span>`) : ''}</td><td class="tab opc opc-lg">${escapeHtml(d.parcelas && d.parcelas !== '1/1' ? d.parcelas : '')}</td>
     <td class="opc">${editavel ? seletor('status', d) : statusBadge(d.status)}</td><td class="num">${moeda(d.valor)}</td>
     ${editavel ? `<td class="acao-linha"><button class="btn btn-ghost btn-icone btn-sm" data-editar="${d._linha}" aria-label="Editar ${escapeHtml(d.nome)}" title="Editar" aria-expanded="${editando === d._linha}">✎</button></td>` : ''}</tr>`;
 }

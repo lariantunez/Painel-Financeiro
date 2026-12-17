@@ -288,11 +288,30 @@ export const FILTROS = {
   despesa: { rotulo: 'Despesa', valor: (d) => serieDe(d.nome) },
   categoria: { rotulo: 'Categoria', valor: (d) => (rotulo(d.categoria) === 'FIXO' ? 'FIXO' : 'VARIAVEL') },
   recorrencia: { rotulo: 'Recorrência', valor: (d) => (d.recorrencia === 'MENSAL' ? 'MENSAL' : 'EVENTUAL') },
-  forma: { rotulo: 'Forma', valor: (d) => d.forma || '' },
+  forma: { rotulo: 'Forma', valor: (d) => grupoForma(d.forma) },
   status: { rotulo: 'Status', valor: (d) => rotulo(d.status) },
   // compras parceladas que ainda terão parcela no mês escolhido (clique no gráfico de parcelamentos)
   parcelasEm: { rotulo: 'Parcelas em', aceita: (d, mes) => !!d.mesRef && ehParcelado(d) && terminaEm(d) >= mes },
 };
+
+// Formas de pagamento agrupadas para o filtro: crédito à vista e parcelado contam juntos
+export const GRUPOS_FORMA = [
+  { id: 'CREDITO', texto: 'Crédito' },
+  { id: 'DEBITO', texto: 'Débito' },
+  { id: 'PIX', texto: 'Pix' },
+  { id: 'BOLETO', texto: 'Boleto' },
+  { id: 'DEBITO EM CONTA', texto: 'Débito em conta' },
+  { id: 'OUTROS', texto: 'Outras' },
+];
+export function grupoForma(forma) {
+  const f = rotulo(forma || '');
+  if (f.startsWith('CREDITO')) return 'CREDITO';
+  if (f.includes('DEBITO EM CONTA') || f.includes('DEBITO AUTOMATICO')) return 'DEBITO EM CONTA';
+  if (f.startsWith('DEBITO')) return 'DEBITO';
+  if (f.includes('PIX')) return 'PIX';
+  if (f.includes('BOLETO')) return 'BOLETO';
+  return 'OUTROS';
+}
 
 const ehParcelado = (d) => rotulo(d.forma).includes('PARCELADO') && (parseParcela(d.parcelas)?.n || 0) > 1;
 const terminaEm = (d) => {

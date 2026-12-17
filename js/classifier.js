@@ -276,9 +276,10 @@ export function criarClassificador({ regras = [], despesas = [], receitas = [], 
     if (regra) {
       lanc.regra = regra;
       lanc.perguntar = regra.perguntar;
-      return regra.perguntar
-        ? aplicar(regra, 'sugestao', marketplace ? 'Compra em marketplace: confirme o que foi comprado' : 'Você pediu para sempre confirmar este lançamento')
-        : aplicar(regra, 'certo', 'Regra aprendida');
+      if (!regra.perguntar) return aplicar(regra, 'certo', 'Regra aprendida');
+      // Lançamentos que sempre perguntam (compras que variam, reembolsos) têm um nome diferente a cada vez:
+      // o nome fica o do extrato, nunca o dado da vez anterior
+      return aplicar({ ...regra, nome: '' }, 'sugestao', marketplace ? 'Compra em marketplace: confirme o que foi comprado' : 'Você pediu para sempre confirmar este lançamento');
     }
 
     // 4. Histórico da planilha (mesma descrição)
@@ -360,6 +361,8 @@ export function propagarDecisao(lancamentos, modelo) {
     l.tipo = modelo.tipo;
     l.categoria = modelo.categoria;
     l.recorrencia = modelo.recorrencia;
+    if (modelo.ignorarSempre === undefined) delete l.ignorarSempre;
+    else l.ignorarSempre = modelo.ignorarSempre;
     if (modelo.destino === 'RECEITA') l.titular = modelo.titular;
     const sufixo = l.nome.match(RX_PARCELA);
     l.nome = modelo.nome.replace(RX_PARCELA, '') + (sufixo ? ` - Parcela ${sufixo[1]}/${sufixo[2]}` : '');
@@ -373,21 +376,23 @@ export function regrasAPartirDe(lancamentos) {
   const regras = new Map();
   for (const l of lancamentos) {
     if (!l.lembrar || !l.chave || l.jaLancado) continue;
+    if (l.destino === 'IGNORAR' && l.ignorarSempre === false) continue; // ignorado só neste mês: não vira regra
     if (l.motivo.startsWith('Continuação') || l.motivo.startsWith('Pagamento') || l.motivo.startsWith('Movimentação')) continue;
     const nome = (l.destino === 'RECEITA' ? l.tipo : l.nome).replace(RX_PARCELA, '').replace(/^Estorno\s+/i, '').trim();
     const anterior = l.regra;
     const mudou = anterior && (anterior.tipo !== l.tipo || anterior.destino !== l.destino);
     const marketplace = ehMarketplace(l.chave);
+    // Se uma regra já usada várias vezes foi contrariada, o lançamento é ambíguo: passa a perguntar sempre.
+    const perguntar = marketplace || (l.perguntar !== undefined && l.editado ? l.perguntar : anterior ? anterior.perguntar || (mudou && anterior.usos >= 2) : false);
     regras.set(l.chave, {
       chave: l.chave,
       destino: l.destino,
-      nome: marketplace ? '' : nome, // o nome dado a uma compra de marketplace vale só para ela
+      nome: perguntar ? '' : nome, // o nome dado a algo que sempre pergunta (marketplace, reembolso...) vale só para aquele lançamento
       tipo: l.destino === 'IGNORAR' ? '' : l.tipo,
       categoria: l.destino === 'IGNORAR' ? '' : l.categoria,
       recorrencia: l.destino === 'DESPESA' ? l.recorrencia : '',
       titular: l.destino === 'RECEITA' ? l.titular : '',
-      // Se uma regra já usada várias vezes foi contrariada, o lançamento é ambíguo: passa a perguntar sempre.
-      perguntar: marketplace || (l.perguntar !== undefined && l.editado ? l.perguntar : anterior ? anterior.perguntar || (mudou && anterior.usos >= 2) : false),
+      perguntar,
       usos: (anterior?.usos || 0) + 1,
     });
   }

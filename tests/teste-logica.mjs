@@ -213,6 +213,22 @@ if (pasta) {
     assert.equal(l2.tipo, 'ACESSÓRIOS');
     assert.notEqual(l2.nome, 'Capinha de celular');
   });
+  teste('Perguntar sempre: mostra o nome do extrato, não o nome dado antes', () => {
+    const csv = 'date,title,amount\n2026-09-20,Pix Joao Silva,"150,00"';
+    const [l] = criarClassificador({ despesas, receitas }).classificarExtrato(lerExtrato(csv, 'Nubank.csv'));
+    const nomeExtrato = l.nome;
+    Object.assign(l, { destino: 'DESPESA', nome: 'Aula de violão', tipo: 'EDUCAÇÃO', perguntar: true, editado: true, lembrar: true });
+    const [r] = regrasAPartirDe([l]);
+    assert.equal(r.perguntar, true);
+    assert.equal(r.nome, ''); // cada vez é um nome diferente: não memoriza
+    const [l2] = criarClassificador({ despesas, receitas, regras: [r] }).classificarExtrato(lerExtrato(csv, 'Nubank.csv'));
+    assert.equal(l2.confianca, 'sugestao');
+    assert.equal(l2.nome, nomeExtrato);
+    assert.equal(l2.tipo, 'EDUCAÇÃO');
+    // regra antiga que ainda tem nome salvo também não o usa
+    const [l3] = criarClassificador({ despesas, receitas, regras: [{ ...r, nome: 'Aula de violão' }] }).classificarExtrato(lerExtrato(csv, 'Nubank.csv'));
+    assert.equal(l3.nome, nomeExtrato);
+  });
   teste('Renomear parcela atualiza a compra inteira, cada uma com seu número', () => {
     const amazon = despesas.find((d) => d.nome === 'Amazon Monitores - Parcela 8/10');
     const serie = parcelasDaMesmaCompra(despesas, amazon);

@@ -451,8 +451,11 @@ function listaTipos(app) {
   return [...new Set([...usados, ...imp.tiposExtras])].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 }
 
+// Você mandou ignorar mas ainda não disse se é só desta vez ou sempre
+const precisaDecidirIgnorar = (l) => l.destino === 'IGNORAR' && l.editado && !l.jaLancado && l.ignorarSempre === undefined;
+
 function pendentes() {
-  return imp.lancamentos.filter((l) => !l.jaLancado && !l.excluir && ((l.destino === 'DESPESA' && !l.tipo) || (l.destino === 'RECEITA' && (!l.tipo || !l.titular))));
+  return imp.lancamentos.filter((l) => !l.jaLancado && !l.excluir && ((l.destino === 'DESPESA' && !l.tipo) || (l.destino === 'RECEITA' && (!l.tipo || !l.titular)) || precisaDecidirIgnorar(l)));
 }
 
 function passoRevisar(el, app) {
@@ -505,14 +508,17 @@ function passoRevisar(el, app) {
     irPara(3, app);
   });
   atualizarPendencias(el);
-  $('#lote-ignorar', el)?.addEventListener('click', () => {
-    for (const i of imp.selecionados) {
-      imp.lancamentos[i].destino = 'IGNORAR';
-      decidir(imp.lancamentos[i]);
-    }
-    imp.selecionados = new Set();
-    redesenhar(el, app);
-  });
+  for (const b of el.querySelectorAll('[data-lote-ignorar]')) {
+    b.addEventListener('click', () => {
+      for (const i of imp.selecionados) {
+        Object.assign(imp.lancamentos[i], { destino: 'IGNORAR', ignorarSempre: b.dataset.loteIgnorar === 'sempre' });
+        decidir(imp.lancamentos[i]);
+      }
+      imp.selecionados = new Set();
+      salvarRascunho();
+      redesenhar(el, app);
+    });
+  }
   el._ctx = ctx;
   if (!el._ligado) {
     ligarRevisao(el, app);
@@ -526,7 +532,8 @@ function barraLote(ctx) {
   return `<div class="lote">
     <label><input type="checkbox" id="sel-todos" ${n ? 'checked' : ''}> ${n ? `${n} selecionado(s)` : 'Selecionar despesas sem tipo'}</label>
     ${n ? `<select class="select select-sm" id="lote-tipo" aria-label="Tipo para os selecionados"><option value="">Aplicar tipo…</option>${ctx.tipos.map((t) => `<option>${escapeHtml(t)}</option>`).join('')}</select>
-    <button class="btn btn-sm" id="lote-ignorar">Ignorar selecionados</button>` : '<span class="muted small">ou marque cada linha para classificar várias de uma vez</span>'}
+    <button class="btn btn-sm" data-lote-ignorar="mes" title="Não lança agora, mas pergunta de novo nos próximos extratos">Ignorar só este mês</button>
+    <button class="btn btn-sm" data-lote-ignorar="sempre" title="Vira regra: nos próximos extratos já vem ignorado">Ignorar sempre</button>`: '<span class="muted small">ou marque cada linha para classificar várias de uma vez</span>'}
   </div>`;
 }
 
@@ -551,6 +558,10 @@ function linhaRevisao(l, i, ctx) {
   } else if (l.destino === 'RECEITA') {
     // na receita, o "nome no painel" é a descrição (coluna TIPO da aba Receitas)
     campos = `<select class="select select-sm ${l.titular ? '' : 'falta'}" data-c="titular" ${dis} aria-label="Quem recebeu">${opcoes(ctx.titulares, l.titular, 'Quem recebeu…')}</select><span></span><span></span>`;
+  } else if (precisaDecidirIgnorar(l) || (l.editado && l.ignorarSempre !== undefined && !travado)) {
+    // Ignorado por você: só desta vez (não cria regra) ou sempre (vira regra no Aprendizado)
+    const opcao = (valor, texto) => `<label><input type="radio" name="ign-${i}" data-c="ignorarSempre" value="${valor}" ${l.ignorarSempre === (valor === 'sim') ? 'checked' : ''}> ${texto}</label>`;
+    campos = `<div class="ignorar-quando ${l.ignorarSempre === undefined ? 'falta' : ''}" style="grid-column:span 3"><span class="small">Ignorar:</span>${opcao('nao', 'só este mês')}${opcao('sim', 'sempre')}</div>`;
   } else {
     campos = '<span class="muted small" style="grid-column:span 3">não vai para a planilha</span>';
   }
@@ -631,9 +642,11 @@ function ligarRevisao(el, app) {
     }
 
     if (c === 'perguntar') l.perguntar = campo.checked;
+    else if (c === 'ignorarSempre') l.ignorarSempre = campo.value === 'sim';
     else if (c === 'incluir') l.excluir = !campo.checked;
     else if (c === 'destino') {
       l.destino = campo.value;
+      delete l.ignorarSempre; // ao escolher "Ignorar", pergunta de novo: só este mês ou sempre
       if (l.destino === 'RECEITA') {
         l.tipo = l.tipo && !ctx.tipos.includes(l.tipo) ? l.tipo : '';
         l.titular = l.titular || config.titulares[l.instituicao] || '';
@@ -648,7 +661,7 @@ function ligarRevisao(el, app) {
     decidir(l);
     salvarRascunho();
     // Mudanças estruturais redesenham; edição simples só atualiza o contador
-    if (['destino', 'tipo', 'categoria', 'recorrencia', 'titular', 'incluir'].includes(c)) redesenhar(el, app);
+    if (['destino', 'tipo', 'categoria', 'recorrencia', 'titular', 'incluir', 'ignorarSempre'].includes(c)) redesenhar(el, app);
     else atualizarPendencias(el);
   });
 }
@@ -668,7 +681,7 @@ function redesenhar(el, app) {
 function atualizarPendencias(el) {
   const n = pendentes().length;
   const alvo = $('#pendencias', el);
-  if (alvo) alvo.textContent = n ? `${n} lançamento(s) sem tipo` : '';
+  if (alvo) alvo.textContent = n ? `${n} lançamento(s) para decidir` : '';
 }
 
 // ═════════════════════════ Passo 4 — Enviar ═════════════════════════

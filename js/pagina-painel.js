@@ -1,7 +1,7 @@
 // Tela principal: visão do mês.
 
 import { moeda, pct, nomeMes, somarMeses, MESES, MESES_LONGOS, escapeHtml, rotulo, mesAtual, RX_PARCELA, parseValor, arred, rotuloPeriodo, mesRefBR, formatarDescricao, lerParcela, comParcela } from './util.js';
-import { totaisMes, serieMeses, porTipo, fixoVariavel, contasAPagar, parcelamentos, maioresGastos, qualidade, tipoDe, mesmaDespesa, lancamentosSeguintes, nomeDaParcela, periodoAnterior, FILTROS, filtrarDespesas, mesesDoAno, somarPor, receitasDoAno, coresDosTipos, segmentosPorTipo, OUTROS } from './analise.js';
+import { totaisMes, serieMeses, porTipo, fixoVariavel, contasAPagar, parcelamentos, maioresGastos, qualidade, tipoDe, mesmaDespesa, lancamentosSeguintes, nomeDaParcela, periodoAnterior, FILTROS, filtrarDespesas, mesesDoAno, somarPor, receitasDoAno, coresDosTipos, segmentosPorTipo, OUTROS, GRUPOS_FORMA, grupoForma } from './analise.js';
 import { sparkline, linhasSuaves, rosca, aneis } from './graficos.js';
 import { serieDe } from './fixas.js';
 import { graficoColunas, responsivo, legenda, linhaTooltip, mostrarTooltip, esconderTooltip, toast, $, $$, cabecalho, ordenar, ligarOrdenacao, dataOrdenavel } from './ui.js';
@@ -204,6 +204,7 @@ export function renderPainel(raiz, app) {
         <button class="btn btn-sm" id="limpar-filtros" ${temFiltro(app.estado) ? '' : 'disabled'} title="Volta para o mês atual e limpa o tipo, a busca e a ordenação das tabelas">Limpar filtros</button>
       </div>
     </div>
+    ${barraFormas(filtrarDespesas(totaisMes(dados, meses).despesas, filtros, ['forma']))}
 
     <section class="kpis">
       ${kpi('Receitas', COR_R, t.receita, ant.receita, `${t.qtdReceitas} lançamento(s)`, true, 'sp-receitas')}
@@ -651,6 +652,18 @@ function renderAPagar(el, lista, mes, app) {
 }
 
 // Composição das despesas do mês: valor fixo × variável e conta mensal × gasto eventual
+// Filtro por forma de pagamento (crédito, débito, Pix...): mostra só as formas usadas no período, com o total de cada uma
+function barraFormas(despesas) {
+  const totais = somarPor(despesas, (d) => grupoForma(d.forma));
+  const ativo = filtrosAtuais.forma?.valor;
+  const grupos = GRUPOS_FORMA.filter((g) => Math.abs(totais.get(g.id) || 0) > 0.005 || g.id === ativo);
+  if (!grupos.length) return '';
+  const botao = (g) =>
+    `<button class="${g.id === ativo ? 'ativo' : ''}" ${filtravel('forma', g.id, g.texto)} aria-pressed="${g.id === ativo}">${g.texto} <span class="num">${moeda(totais.get(g.id) || 0)}</span></button>`;
+  return `<div class="barra-formas"><span class="rotulo-formas">Gastos no</span>
+    <div class="seg seg-formas"><button class="${ativo ? '' : 'ativo'}" ${ativo ? 'data-tirar="forma"' : ''} aria-pressed="${!ativo}">Todos</button>${grupos.map(botao).join('')}</div></div>`;
+}
+
 function renderComposicao(el, despesas) {
   const { fixo, variavel } = fixoVariavel(despesas);
   const total = fixo + variavel;
@@ -820,7 +833,7 @@ function linhaDespesa(d, editavel) {
     <td>${celula('tipo', tipoDe(d), tipoDe(d), escapeHtml(tipoDe(d)))}</td>
     <td class="opc">${editavel ? seletor('categoria', d) : texto('categoria')}</td>
     <td class="opc">${editavel ? seletor('recorrencia', d) : texto('recorrencia')}</td>
-    <td class="text-2 opc opc-lg">${d.forma ? celula('forma', d.forma, d.forma, escapeHtml(d.forma)) : ''}</td><td class="tab opc opc-lg">${escapeHtml(d.parcelas && d.parcelas !== '1/1' ? d.parcelas : '')}</td>
+    <td class="text-2 opc opc-lg">${d.forma ? celula('forma', grupoForma(d.forma), GRUPOS_FORMA.find((g) => g.id === grupoForma(d.forma)).texto, escapeHtml(d.forma)) : ''}</td><td class="tab opc opc-lg">${escapeHtml(d.parcelas && d.parcelas !== '1/1' ? d.parcelas : '')}</td>
     <td class="opc">${editavel ? seletor('status', d) : statusBadge(d.status)}</td><td class="num">${moeda(d.valor)}</td>
     ${editavel ? `<td class="acao-linha"><button class="btn btn-ghost btn-icone btn-sm" data-editar="${d._linha}" aria-label="Editar ${escapeHtml(d.nome)}" title="Editar" aria-expanded="${editando === d._linha}">✎</button></td>` : ''}</tr>`;
 }

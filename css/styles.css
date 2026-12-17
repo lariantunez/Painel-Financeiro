@@ -508,6 +508,14 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
 .seg button + button { border-left: 1px solid var(--border-strong); }
 .seg button.ativo { background: var(--text); color: var(--bg); }
 
+/* Filtro por forma de pagamento, logo abaixo do título do período */
+.barra-formas { display: flex; align-items: center; gap: 8px; margin: -4px 0 12px; min-width: 0; }
+.barra-formas .rotulo-formas { font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.seg-formas { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.seg-formas button { padding: 6px 12px; }
+.seg-formas button .num { color: var(--muted); font-weight: 400; margin-left: 4px; }
+.seg-formas button.ativo .num { color: inherit; opacity: 0.75; }
+
 .revisao-item {
   display: grid;
   grid-template-columns: 84px minmax(0, 1.5fr) 100px repeat(4, minmax(0, 1fr));
@@ -527,6 +535,9 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
 .revisao-item.ignorado .desc, .revisao-item.ignorado .num { opacity: 0.45; text-decoration: line-through; }
 .revisao-item .falta { border-color: var(--warning); background: var(--warning-soft); }
 
+.ignorar-quando { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 4px 8px; border-radius: var(--radius-sm); }
+.ignorar-quando label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-size: 13px; }
+.ignorar-quando.falta { border: 1px solid var(--warning); }
 .lote { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; margin-top: 10px; background: var(--surface-2); border-radius: var(--radius-sm); }
 .lote label { display: flex; align-items: center; gap: 6px; font-weight: 500; }
 .lote .select { width: auto; }

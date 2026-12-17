@@ -265,7 +265,8 @@ export function criarClassificador({ regras = [], despesas = [], receitas = [], 
       }
       if (compraParceladaNova) {
         if (confianca === 'certo') confianca = 'sugestao';
-        motivo = `Compra parcelada nova${fonte.nome ? ` (já comprou aqui: "${fonte.nome}")` : ''}: dê o nome do que foi comprado`;
+        const outraCompra = fonte.nome && rotulo(fonte.nome) !== rotulo(lanc.nome.replace(RX_PARCELA, '')) ? ` (já comprou aqui: "${fonte.nome}")` : '';
+        motivo = `Compra parcelada nova${outraCompra}: dê o nome do que foi comprado`;
         fonte = { ...fonte, nome: '' };
       }
       Object.assign(lanc, {

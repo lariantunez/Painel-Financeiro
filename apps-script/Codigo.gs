@@ -409,6 +409,11 @@ function salvarEmprestimo_(corpo) {
   if (!e.ID || !e.PESSOA || !(Number(e.VALOR) > 0)) throw new Error('Empréstimo incompleto: informe a pessoa e o valor.');
   const aba = abaComCabecalho_(ABAS.EMPRESTIMOS, CAB_EMPRESTIMOS);
   const cab = garantirColunas_(aba, CAB_EMPRESTIMOS);
+  // mesmo ID já gravado (ex.: envio repetido depois de uma falha): não duplica
+  if (aba.getLastRow() > 1) {
+    const ids = aba.getRange(2, cab.indexOf('ID') + 1, aba.getLastRow() - 1, 1).getDisplayValues().map((l) => String(l[0]).trim());
+    if (ids.indexOf(String(e.ID)) >= 0) return { id: e.ID, jaExistia: true, despesas: 0, receitas: 0 };
+  }
   e.CRIADO = new Date();
   const linha = cab.map((c) => {
     const v = e[c];

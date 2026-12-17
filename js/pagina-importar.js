@@ -5,7 +5,7 @@ import { criarClassificador, propagarDecisao, regrasAPartirDe, paraLinhasPlanilh
 import { montarFixas, fixasParaLinhas, serieDe } from './fixas.js';
 import { parcelasDaMesmaCompra, nomeDaParcela } from './analise.js';
 import { valoresUsados, regraParaLinha } from './model.js';
-import { moeda, nomeMes, mesAtual, somarMeses, escapeHtml, parseValor, parseData, dataBR, arred, rotulo, lerParcela } from './util.js';
+import { moeda, nomeMes, mesAtual, somarMeses, escapeHtml, parseValor, parseData, dataBR, arred, rotulo, lerParcela, formatarDescricao } from './util.js';
 import { backendConfigurado, enviar, config, salvarRegrasLocais } from './api.js';
 import { toast, $, $$ } from './ui.js';
 
@@ -634,10 +634,109 @@ function linhaRevisao(l, i, ctx) {
       <option value="IGNORAR" ${l.destino === 'IGNORAR' ? 'selected' : ''}>Ignorar</option>
     </select>
     ${campos}
+    ${l.destino === 'DESPESA' && !travado && !l.excluir && l.valor > 0 ? `<div class="reembolso-linha">${blocoReembolso(l, i)}</div>` : ''}
   </div>`;
 }
 
+// ───────────── Reembolso futuro: compra dividida com outras pessoas ─────────────
+// Ex.: presente comprado junto com outras pessoas, no seu cartão. A despesa entra inteira e, ao enviar,
+// cada pessoa vira um "Me devem" na página Empréstimos (valor a receber, ligado a esta compra).
+let reembolsoAberto = null; // índice da linha com o formulário aberto
+
+// Valor total da compra: no parcelado, a parcela × o número de parcelas
+function totalDaCompra(l) {
+  const p = lerParcela(l.parcelas);
+  return p && p.n > 1 ? arred(l.valor * p.n) : l.valor;
+}
+
+function blocoReembolso(l, i) {
+  const lista = l.reembolsos || [];
+  const p = lerParcela(l.parcelas);
+  const total = totalDaCompra(l);
+  const chips = lista
+    .map((r, j) => `<span class="chip-reembolso">${escapeHtml(r.pessoa)} vai te pagar <b class="num">${moeda(r.valor)}</b><button type="button" class="btn-x" data-reemb-tirar="${i}" data-reemb-j="${j}" aria-label="Tirar reembolso de ${escapeHtml(r.pessoa)}">×</button></span>`)
+    .join('');
+  if (reembolsoAberto !== i) {
+    return `<div class="reembolso">${chips}<button type="button" class="link-reembolso" data-reemb-abrir="${i}">+ Alguém vai me reembolsar</button></div>`;
+  }
+  const jaDividido = lista.reduce((s, r) => s + r.valor, 0);
+  const pessoas = [...new Set((dadosAtuais?.emprestimos || []).map((e) => e.pessoa).filter(Boolean))];
+  return `<div class="reembolso">${chips}
+    <div class="reembolso-form">
+      <label class="campo">Quem vai te pagar<input class="input input-sm" id="reemb-pessoa" list="reemb-pessoas" autocomplete="off" placeholder="Nome"></label>
+      <datalist id="reemb-pessoas">${pessoas.map((n) => `<option value="${escapeHtml(n)}">`).join('')}</datalist>
+      <label class="campo">Quanto<input class="input input-sm num" id="reemb-valor" inputmode="decimal" placeholder="0,00"></label>
+      <div class="reembolso-acoes"><button type="button" class="btn btn-sm" data-reemb-cancelar>Cancelar</button><button type="button" class="btn btn-sm btn-primario" data-reemb-add="${i}">Adicionar</button></div>
+      <div class="small text-2" style="grid-column:1/-1">Compra total: <b class="num">${moeda(total)}</b>${p && p.n > 1 ? ` (${p.n} × ${moeda(l.valor)})` : ''}${jaDividido ? ` · já dividido: ${moeda(jaDividido)}` : ''}. A despesa entra inteira; o valor fica como <b>a receber</b> em Empréstimos → Me devem.</div>
+    </div></div>`;
+}
+
+let dadosAtuais = null;
+
+function ligarReembolsos(el, app) {
+  el.addEventListener('click', (e) => {
+    const alvo = e.target.closest('[data-reemb-abrir], [data-reemb-cancelar], [data-reemb-add], [data-reemb-tirar]');
+    if (!alvo || !el.contains(alvo)) return;
+    dadosAtuais = app.estado.dados;
+    if (alvo.dataset.reembAbrir !== undefined) {
+      reembolsoAberto = +alvo.dataset.reembAbrir;
+      redesenhar(el, app);
+      $('#reemb-pessoa', el)?.focus();
+    } else if (alvo.dataset.reembCancelar !== undefined) {
+      reembolsoAberto = null;
+      redesenhar(el, app);
+    } else if (alvo.dataset.reembAdd !== undefined) {
+      const l = imp.lancamentos[+alvo.dataset.reembAdd];
+      const pessoa = formatarDescricao($('#reemb-pessoa', el).value);
+      const valor = arred(parseValor($('#reemb-valor', el).value));
+      if (!pessoa) return toast('Informe quem vai te pagar', 'erro');
+      if (!(valor > 0)) return toast('Informe o valor', 'erro');
+      l.reembolsos = [...(l.reembolsos || []), { pessoa, valor }];
+      reembolsoAberto = null;
+      salvarRascunho();
+      redesenhar(el, app);
+    } else {
+      const l = imp.lancamentos[+alvo.dataset.reembTirar];
+      l.reembolsos = (l.reembolsos || []).filter((_, j) => j !== +alvo.dataset.reembJ);
+      salvarRascunho();
+      redesenhar(el, app);
+    }
+  });
+  // Enter no formulário adiciona
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.closest('.reembolso-form')) {
+      e.preventDefault();
+      $('[data-reemb-add]', el)?.click();
+    }
+  });
+}
+
+// Um "Me devem" para cada pessoa de cada compra; o ID é fixo para não duplicar se o envio for repetido
+function reembolsosParaEnviar() {
+  return imp.lancamentos
+    .filter((l) => l.destino === 'DESPESA' && !l.jaLancado && !l.excluir && (l.reembolsos || []).length)
+    .flatMap((l) =>
+      l.reembolsos.map((r, j) => ({
+        compra: l.nome,
+        pessoa: r.pessoa,
+        valor: r.valor,
+        emprestimo: {
+          ID: `EMP-${l.id}-${j}`.slice(0, 60),
+          DIRECAO: 'EMPRESTEI',
+          PESSOA: r.pessoa,
+          DATA: l.vencimento,
+          VALOR: r.valor,
+          JUROS_TIPO: 'NENHUM',
+          JUROS: 0,
+          DESCRICAO: formatarDescricao(l.nome.replace(/\s*-?\s*Parcela\s+\d+\s*\/\s*\d+/i, '')),
+          ENCERRADO: '',
+        },
+      }))
+    );
+}
+
 function ligarRevisao(el, app) {
+  ligarReembolsos(el, app);
   el.addEventListener('change', (e) => {
     const ctx = el._ctx;
     if (e.target.dataset.sel !== undefined) {
@@ -768,6 +867,7 @@ function montarEnvio(dados) {
     regras,
     alteracoes: [...alteracoes, ...pagasNoExtrato.filter((p) => !alteracoes.some((a) => a.linha === p.linha)), ...renomearParcelasAnteriores(dados)],
     qtdFixas: fixas.despesas.length + fixas.receitas.length,
+    reembolsos: reembolsosParaEnviar(),
   };
 }
 
@@ -807,15 +907,27 @@ function passoEnviar(el, app) {
         ${env.receitas.map((r) => `<tr><td class="tab">${escapeHtml(r.DATA)}</td><td>${escapeHtml(r.TIPO)} <span class="badge badge-acc">receita</span></td><td>${escapeHtml(r.NOME)}</td><td class="text-2">${escapeHtml(r.FORMA_DE_PGTO)}</td><td>${escapeHtml(r.STATUS)}</td><td class="num">${moeda(r.VALOR)}</td></tr>`).join('')}
         ${env.despesas.length + env.receitas.length ? '' : '<tr><td colspan="6" class="vazio">Nada novo para lançar.</td></tr>'}
       </tbody></table></div>
-    </div>
+    </div>`;
+  // "A receber" logo abaixo dos totais, antes da prévia
+  el.querySelector('.resumo').insertAdjacentHTML('afterend', `
+    ${
+      env.reembolsos.length
+        ? `<div class="card" style="margin-bottom:12px">
+      <div class="card-titulo"><h2>A receber</h2><span class="sub">vão para Empréstimos → Me devem · total ${moeda(env.reembolsos.reduce((s, r) => s + r.valor, 0))}</span></div>
+      <div class="lista">${env.reembolsos.map((r) => `<div class="lista-item"><div class="principal"><div>${escapeHtml(r.pessoa)}</div><div class="small">${escapeHtml(r.compra)}</div></div><div class="valor num pos">${moeda(r.valor)}</div></div>`).join('')}</div>
+      ${backendConfigurado() ? '' : '<div class="small neg" style="margin-top:8px">Sem o backend conectado, os valores a receber não são salvos.</div>'}
+    </div>`
+        : ''
+    }`);
+  el.insertAdjacentHTML('beforeend', `
     <div class="rodape-acoes">
       <button class="btn" data-ir="2">← Voltar</button>
       ${
         backendConfigurado()
-          ? `<button class="btn btn-primario" id="enviar" ${env.despesas.length + env.receitas.length + env.alteracoes.length + env.regras.length ? '' : 'disabled'}>Enviar para a planilha</button>`
+          ? `<button class="btn btn-primario" id="enviar" ${env.despesas.length + env.receitas.length + env.alteracoes.length + env.regras.length + env.reembolsos.length ? '' : 'disabled'}>Enviar para a planilha</button>`
           : `<span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="copiar-d" ${env.despesas.length ? '' : 'disabled'}>Copiar despesas</button><button class="btn" id="copiar-r" ${env.receitas.length ? '' : 'disabled'}>Copiar receitas</button><button class="btn btn-primario" id="concluir-manual">Concluir</button></span>`
       }
-    </div>`;
+    </div>`);
 
   for (const b of $$('[data-ir]', el)) b.addEventListener('click', () => irPara(+b.dataset.ir, app));
   $('#enviar', el)?.addEventListener('click', (e) => enviarPlanilha(e.target, env, app));
@@ -841,6 +953,12 @@ async function enviarPlanilha(botao, env, app) {
       extra = ` ${s.alteradas} linha(s) já existente(s) atualizada(s) (status pago, nomes de parcelas).`;
       if (s.erros?.length) extra += ` Atenção: ${s.erros.join(' ')}`;
     }
+    // valores a receber (compras divididas): um "Me devem" por pessoa; ID fixo, então repetir o envio não duplica
+    for (const [n, x] of env.reembolsos.entries()) {
+      botao.textContent = `Registrando a receber (${n + 1}/${env.reembolsos.length})…`;
+      await enviar('emprestimo', { emprestimo: x.emprestimo });
+    }
+    if (env.reembolsos.length) extra += ` ${env.reembolsos.length} valor(es) a receber em Empréstimos → Me devem.`;
     imp.resultado = {
       texto: `${r.despesas} despesa(s) e ${r.receitas} receita(s) lançadas, ${r.regras} aprendizado(s) salvos.${r.ignoradasDuplicadas ? ` ${r.ignoradasDuplicadas} já existiam e foram ignoradas.` : ''}${extra}`,
     };

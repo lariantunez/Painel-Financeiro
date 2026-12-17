@@ -557,6 +557,19 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
 .revisao-item.ignorado .desc, .revisao-item.ignorado .num { opacity: 0.45; text-decoration: line-through; }
 .revisao-item .falta { border-color: var(--warning); background: var(--warning-soft); }
 
+/* Reembolso futuro na revisão do import (compra dividida com outras pessoas) */
+.revisao-item > .reembolso-linha { grid-column: 2 / -1; margin-top: -4px; }
+@media (max-width: 960px) { .revisao-item > .reembolso-linha { grid-column: 1 / -1; } }
+.reembolso { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.link-reembolso { background: none; border: 0; padding: 2px 0; color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.link-reembolso:hover { text-decoration: underline; }
+.chip-reembolso { display: inline-flex; align-items: center; gap: 6px; background: var(--good-soft); color: var(--good-text); border-radius: 999px; padding: 3px 4px 3px 10px; font-size: 12px; }
+.btn-x { border: 0; background: none; color: inherit; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 6px; border-radius: 999px; }
+.btn-x:hover { background: rgba(0, 0, 0, 0.12); }
+.reembolso-form { flex-basis: 100%; max-width: 760px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 8px; align-items: end; padding: 10px; background: var(--accent-soft); border-radius: var(--radius-sm); }
+.reembolso-form .campo { font-size: 12px; color: var(--text-2); }
+.reembolso-acoes { display: flex; gap: 6px; }
+@media (max-width: 640px) { .reembolso-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .reembolso-acoes { grid-column: 1 / -1; justify-content: flex-end; } }
 .ignorar-quando { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 4px 8px; border-radius: var(--radius-sm); }
 .ignorar-quando label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-size: 13px; }
 .ignorar-quando.falta { border: 1px solid var(--warning); }

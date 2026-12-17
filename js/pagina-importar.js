@@ -806,7 +806,7 @@ function candidatosEmprestimo(l) {
   return [...daPlanilha, ...desteImport];
 }
 
-// Sugestão: o único empréstimo em aberto cuja pessoa aparece no nome que você deu (ex.: "Pagamento Empréstimo Priscilla");
+// Sugestão: o único empréstimo em aberto cuja pessoa aparece no nome que você deu (ex.: "Pagamento Empréstimo Fulana");
 // se o nome não resolver, procura no texto do extrato
 function sugerirEmprestimo(l, candidatos) {
   const achar = (texto) => candidatos.filter((c) => rotulo(c.pessoa).split(' ').filter((p) => p.length > 2).some((p) => new RegExp(`\\b${p}\\b`).test(texto)));

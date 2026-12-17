@@ -5,6 +5,7 @@ import { criarClassificador, propagarDecisao, regrasAPartirDe, paraLinhasPlanilh
 import { montarFixas, fixasParaLinhas, serieDe } from './fixas.js';
 import { parcelasDaMesmaCompra, nomeDaParcela } from './analise.js';
 import { valoresUsados, regraParaLinha } from './model.js';
+import { movimentosDe, situacao } from './emprestimos.js';
 import { moeda, nomeMes, mesAtual, somarMeses, escapeHtml, parseValor, parseData, dataBR, arred, rotulo, lerParcela, formatarDescricao } from './util.js';
 import { backendConfigurado, enviar, config, salvarRegrasLocais } from './api.js';
 import { toast, $, $$ } from './ui.js';
@@ -536,6 +537,7 @@ function pendentes() {
 }
 
 function passoRevisar(el, app) {
+  dadosAtuais = app.estado.dados; // empréstimos em aberto para "Paga qual empréstimo?"
   if (!imp.lancamentos.length) {
     el.innerHTML = `<div class="card"><div class="vazio">Nenhum arquivo importado — siga para enviar as contas do mês.</div></div>
       <div class="rodape-acoes"><button class="btn" data-ir="1">← Voltar</button><button class="btn btn-primario" data-ir="3">Continuar →</button></div>`;
@@ -667,8 +669,9 @@ function linhaRevisao(l, i, ctx) {
       <option value="IGNORAR" ${l.destino === 'IGNORAR' ? 'selected' : ''}>Ignorar</option>
     </select>
     ${campos}
-    ${l.destino === 'DESPESA' && !travado && !l.excluir && l.valor > 0 ? `<div class="reembolso-linha">${blocoReembolso(l, i)}</div>` : ''}
+    ${l.destino === 'DESPESA' && !travado && !l.excluir && l.valor > 0 && !pagaEmprestimo(l) ? `<div class="reembolso-linha">${blocoReembolso(l, i)}</div>` : ''}
     ${l.destino === 'RECEITA' && !travado && !l.excluir ? `<div class="reembolso-linha">${blocoEmprestimoRecebido(l, i)}</div>` : ''}
+    ${!travado && !l.excluir && pagaEmprestimo(l) ? `<div class="reembolso-linha">${blocoQualEmprestimo(l, i)}</div>` : ''}
   </div>`;
 }
 
@@ -721,7 +724,9 @@ function blocoEmprestimoRecebido(l, i) {
     return `<div class="reembolso"><span class="chip-reembolso chip-divida">Empréstimo de ${escapeHtml(l.emprestimo.pessoa)} · você vai devolver · ${textoJurosCurto(l.emprestimo)}<button type="button" class="btn-x" data-empr-tirar="${i}" aria-label="Não é empréstimo">×</button></span></div>`;
   }
   if (emprestimoAberto !== i) {
-    return `<div class="reembolso"><button type="button" class="link-reembolso" data-empr-abrir="${i}">+ É um empréstimo (vou devolver)</button></div>`;
+    // reembolso: dinheiro que alguém te devolveu → abate em Empréstimos → Me devem
+    const reembolso = pagaEmprestimo(l) ? '' : `<button type="button" class="link-reembolso" data-abater-reemb="${i}">+ É um reembolso (abate de quem me deve)</button>`;
+    return `<div class="reembolso">${reembolso}<button type="button" class="link-reembolso" data-empr-abrir="${i}">+ É um empréstimo (vou devolver)</button></div>`;
   }
   const sugerido = (l.descricaoOriginal || '').replace(/^Transfer[êe]ncia recebida( pelo Pix)?\s*-\s*/i, '').split(/\s+-\s+/)[0];
   return `<div class="reembolso"><div class="reembolso-form reembolso-form-emp">
@@ -735,6 +740,13 @@ function blocoEmprestimoRecebido(l, i) {
 
 function ligarEmprestimosRecebidos(el, app) {
   el.addEventListener('click', (e) => {
+    const reemb = e.target.closest('[data-abater-reemb]');
+    if (reemb && el.contains(reemb)) {
+      imp.lancamentos[+reemb.dataset.abaterReemb].abaterReembolso = true;
+      salvarRascunho();
+      redesenhar(el, app);
+      return;
+    }
     const alvo = e.target.closest('[data-empr-abrir], [data-empr-cancelar], [data-empr-add], [data-empr-tirar]');
     if (!alvo || !el.contains(alvo)) return;
     if (alvo.dataset.emprAbrir !== undefined) {
@@ -765,6 +777,69 @@ function ligarEmprestimosRecebidos(el, app) {
       redesenhar(el, app);
     }
   });
+}
+
+// ───────────── Pagamento (ou recebimento) de um empréstimo já existente ─────────────
+// Despesa do tipo EMPRÉSTIMO → "Paga qual empréstimo?" (Eu devo); receita "Reembolso…" → "De qual empréstimo?" (Me devem).
+// A linha leva o ID do empréstimo escolhido e abate do que falta.
+const ehTipoEmprestimo = (t) => /EMPREST|DIVIDA/.test(rotulo(t));
+function pagaEmprestimo(l) {
+  if (l.emprestimo) return false; // é a própria entrada de um empréstimo
+  if (l.destino === 'DESPESA') return ehTipoEmprestimo(l.tipo) || /^PAGAMENTO EMPRESTIMO/.test(rotulo(l.nome)) || Boolean(l.emprestimoId);
+  if (l.destino === 'RECEITA') return l.abaterReembolso || /REEMB|DEVOLU/.test(rotulo(l.tipo)) || Boolean(l.emprestimoId);
+  return false;
+}
+
+// Empréstimos em aberto da direção certa: os da planilha (com quanto falta) + os marcados neste import
+function candidatosEmprestimo(l) {
+  const dados = dadosAtuais || {};
+  const direcao = l.destino === 'DESPESA' ? 'PEGUEI' : 'EMPRESTEI';
+  const lista = dados.emprestimos || [];
+  const movs = movimentosDe(lista, dados.despesas ? dados : { despesas: [], receitas: [] });
+  const daPlanilha = lista
+    .filter((e) => e.direcao === direcao && !e.encerrado)
+    .map((e) => ({ id: e.id, pessoa: e.pessoa, descricao: e.descricao, falta: situacao(e, movs.get(e.id) || []).falta }))
+    .filter((e) => e.falta > 0.005);
+  const desteImport = imp.lancamentos
+    .filter((x) => !x.excluir && (direcao === 'PEGUEI' ? x.destino === 'RECEITA' && x.emprestimo : x.destino === 'DESPESA' && (x.reembolsos || []).length))
+    .flatMap((x) => (direcao === 'PEGUEI' ? [{ id: idEmprestimoRecebido(x), pessoa: x.emprestimo.pessoa, falta: Math.abs(x.valor), novo: true }] : x.reembolsos.map((r, j) => ({ id: `EMP-${x.id}-${j}`.slice(0, 60), pessoa: r.pessoa, descricao: x.nome, falta: r.valor, novo: true }))));
+  return [...daPlanilha, ...desteImport];
+}
+
+// Sugestão: o único empréstimo em aberto cuja pessoa aparece no nome que você deu (ex.: "Pagamento Empréstimo Priscilla");
+// se o nome não resolver, procura no texto do extrato
+function sugerirEmprestimo(l, candidatos) {
+  const achar = (texto) => candidatos.filter((c) => rotulo(c.pessoa).split(' ').filter((p) => p.length > 2).some((p) => new RegExp(`\\b${p}\\b`).test(texto)));
+  for (const texto of [rotulo(`${l.nome || ''} ${l.tipo || ''}`), rotulo(l.descricaoOriginal || '')]) {
+    const achados = achar(texto);
+    if (achados.length === 1) return achados[0].id;
+  }
+  return null;
+}
+
+function blocoQualEmprestimo(l, i) {
+  const candidatos = candidatosEmprestimo(l);
+  if (l.emprestimoId === undefined) {
+    const sugerido = sugerirEmprestimo(l, candidatos);
+    if (sugerido) l.emprestimoId = sugerido;
+  }
+  const escolhido = candidatos.find((c) => c.id === l.emprestimoId);
+  const despesa = l.destino === 'DESPESA';
+  const pergunta = despesa ? 'Paga qual empréstimo?' : 'Recebimento de qual empréstimo?';
+  if (!candidatos.length) {
+    return `<div class="reembolso small text-2">${despesa ? 'Nenhum empréstimo em aberto em “Eu devo”.' : 'Ninguém te deve em “Me devem”.'} Cadastre em <a href="#/emprestimos">Empréstimos</a> para ligar este ${despesa ? 'pagamento' : 'recebimento'}.</div>`;
+  }
+  const valor = Math.abs(l.valor);
+  const depois = escolhido ? Math.max(0, escolhido.falta - valor) : 0;
+  return `<div class="reembolso qual-emprestimo">
+    <label class="small text-2">${pergunta}
+      <select class="select select-sm ${escolhido || l.emprestimoId === '' ? '' : 'falta'}" data-empr-pag="${i}">
+        <option value="" ${l.emprestimoId ? '' : 'selected'}>${l.emprestimoId === '' ? 'Nenhum (não abater)' : 'Escolha…'}</option>
+        ${candidatos.map((c) => `<option value="${escapeHtml(c.id)}" ${c.id === l.emprestimoId ? 'selected' : ''}>${escapeHtml(c.pessoa)}${c.descricao ? ` · ${escapeHtml(c.descricao)}` : ''} — ${c.novo ? 'novo neste import' : `falta ${moeda(c.falta)}`}</option>`).join('')}
+        <option value="__nenhum">Nenhum (não abater)</option>
+      </select></label>
+    ${escolhido ? `<span class="chip-reembolso ${despesa ? 'chip-divida' : ''}">${despesa ? 'Abate' : 'Recebe'} ${moeda(valor)} · falta ${moeda(escolhido.falta)} → <b class="num">${moeda(depois)}</b>${depois < 0.005 ? ' · quitado' : ''}</span>` : ''}
+  </div>`;
 }
 
 let dadosAtuais = null;
@@ -857,6 +932,13 @@ function ligarRevisao(el, app) {
   ligarEmprestimosRecebidos(el, app);
   el.addEventListener('change', (e) => {
     const ctx = el._ctx;
+    if (e.target.dataset.emprPag !== undefined) {
+      const l = imp.lancamentos[+e.target.dataset.emprPag];
+      l.emprestimoId = e.target.value === '__nenhum' ? '' : e.target.value || undefined;
+      salvarRascunho();
+      redesenhar(el, app);
+      return;
+    }
     if (e.target.dataset.sel !== undefined) {
       const i = +e.target.dataset.sel;
       if (e.target.checked) imp.selecionados.add(i);
@@ -968,11 +1050,17 @@ function renomearParcelasAnteriores(dados) {
 }
 
 function montarEnvio(dados) {
+  dadosAtuais = dados;
   const lanc = paraLinhasPlanilha(imp.lancamentos);
   // receita que é empréstimo: a linha leva o ID do empréstimo (fica ligada ao "Eu devo")
   for (const l of imp.lancamentos.filter((x) => x.emprestimo && x.destino === 'RECEITA')) {
     const linha = lanc.receitas.find((r) => r.ID_IMPORTACAO === l.id);
     if (linha) linha.ID_EMPRESTIMO = idEmprestimoRecebido(l);
+  }
+  // pagamento/recebimento de um empréstimo escolhido em "Paga qual empréstimo?": abate do que falta
+  for (const l of imp.lancamentos.filter((x) => x.emprestimoId && pagaEmprestimo(x))) {
+    const linha = (l.destino === 'DESPESA' ? lanc.despesas : lanc.receitas).find((r) => r.ID_IMPORTACAO === l.id);
+    if (linha) linha.ID_EMPRESTIMO = l.emprestimoId;
   }
   const fixas = imp.fixas ? fixasParaLinhas({ ...imp.fixas, despesas: [...imp.fixas.despesas, ...imp.novasFixas.filter((n) => n.nome).map((n) => ({ ...n, serie: serieDe(n.nome) }))] }, imp.mesFixas) : { despesas: [], receitas: [] };
   const regras = regrasAPartirDe(imp.lancamentos);
@@ -991,6 +1079,14 @@ function montarEnvio(dados) {
     alteracoes: [...alteracoes, ...pagasNoExtrato.filter((p) => !alteracoes.some((a) => a.linha === p.linha)), ...renomearParcelasAnteriores(dados)],
     qtdFixas: fixas.despesas.length + fixas.receitas.length,
     reembolsos: reembolsosParaEnviar(),
+    // pagamentos/recebimentos ligados a um empréstimo (só para mostrar no resumo; o vínculo vai na própria linha)
+    abatimentos: imp.lancamentos
+      .filter((l) => l.emprestimoId && pagaEmprestimo(l) && !l.jaLancado && !l.excluir)
+      .map((l) => {
+        const c = candidatosEmprestimo(l).find((x) => x.id === l.emprestimoId);
+        return c ? { pessoa: c.pessoa, falta: c.falta, novo: c.novo, valor: Math.abs(l.valor), nome: l.destino === 'DESPESA' ? l.nome : l.tipo, despesa: l.destino === 'DESPESA' } : null;
+      })
+      .filter(Boolean),
   };
 }
 
@@ -1034,10 +1130,11 @@ function passoEnviar(el, app) {
   // "A receber" logo abaixo dos totais, antes da prévia
   el.querySelector('.resumo').insertAdjacentHTML('afterend', `
     ${
-      env.reembolsos.length
+      env.reembolsos.length + env.abatimentos.length
         ? `<div class="card" style="margin-bottom:12px">
       <div class="card-titulo"><h2>Empréstimos</h2><span class="sub">vão para a página Empréstimos${env.reembolsos.some((r) => !r.devo) ? ` · a receber ${moeda(env.reembolsos.filter((r) => !r.devo).reduce((s, r) => s + r.valor, 0))}` : ''}${env.reembolsos.some((r) => r.devo) ? ` · você deve ${moeda(env.reembolsos.filter((r) => r.devo).reduce((s, r) => s + r.valor, 0))}` : ''}</span></div>
-      <div class="lista">${env.reembolsos.map((r) => `<div class="lista-item"><div class="principal"><div>${r.devo ? `Você deve a ${escapeHtml(r.pessoa)}` : `${escapeHtml(r.pessoa)} vai te pagar`}</div><div class="small">${escapeHtml(r.compra)}${r.devo ? ` · ${textoJurosCurto({ jurosTipo: r.emprestimo.JUROS_TIPO, juros: r.emprestimo.JUROS })}` : ''}</div></div><div class="valor num ${r.devo ? 'neg' : 'pos'}">${moeda(r.valor)}</div></div>`).join('')}</div>
+      <div class="lista">${env.reembolsos.map((r) => `<div class="lista-item"><div class="principal"><div>${r.devo ? `Você deve a ${escapeHtml(r.pessoa)}` : `${escapeHtml(r.pessoa)} vai te pagar`}</div><div class="small">${escapeHtml(r.compra)}${r.devo ? ` · ${textoJurosCurto({ jurosTipo: r.emprestimo.JUROS_TIPO, juros: r.emprestimo.JUROS })}` : ''}</div></div><div class="valor num ${r.devo ? 'neg' : 'pos'}">${moeda(r.valor)}</div></div>`).join('')}
+      ${env.abatimentos.map((a) => `<div class="lista-item"><div class="principal"><div>${a.despesa ? 'Pagamento' : 'Recebimento'} do empréstimo de ${escapeHtml(a.pessoa)}</div><div class="small">${escapeHtml(a.nome)} · ${a.novo ? 'empréstimo novo neste import' : `falta ${moeda(a.falta)} → ${moeda(Math.max(0, a.falta - a.valor))}`}</div></div><div class="valor num">${moeda(a.valor)}</div></div>`).join('')}</div>
       ${backendConfigurado() ? '' : '<div class="small neg" style="margin-top:8px">Sem o backend conectado, os valores a receber não são salvos.</div>'}
     </div>`
         : ''

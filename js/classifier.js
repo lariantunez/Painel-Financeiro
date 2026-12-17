@@ -99,8 +99,11 @@ function indexarHistorico(despesas, receitas) {
   const add = (chave, destino, r) => {
     if (!chave) return;
     let e = porChave.get(chave);
-    if (!e) porChave.set(chave, (e = { chave, destino, tipos: {}, categorias: {}, recorrencias: {}, nome: '', n: 0, tok: tokens(chave), mesRef: '' }));
+    if (!e) porChave.set(chave, (e = { chave, destino, tipos: {}, categorias: {}, recorrencias: {}, nome: '', nomes: new Set(), n: 0, tok: tokens(chave), mesRef: '' }));
     e.n++;
+    // nomes diferentes no mesmo lugar (ex.: Livelo - TV, Livelo - Pneus) = compras variadas.
+    // Contas mensais (Netflix, assinaturas) ficam de fora: renomear a assinatura não é comprar outra coisa
+    if (destino === 'DESPESA' && rotulo(r.recorrencia) !== 'MENSAL') e.nomes.add(rotulo(r.nome.replace(RX_PARCELA, '')));
     e.tipos[r.tipo] = (e.tipos[r.tipo] || 0) + 1;
     e.categorias[r.categoria] = (e.categorias[r.categoria] || 0) + 1;
     if (r.recorrencia) e.recorrencias[r.recorrencia] = (e.recorrencias[r.recorrencia] || 0) + 1;
@@ -251,11 +254,19 @@ export function criarClassificador({ regras = [], despesas = [], receitas = [], 
     const sufixoParcela = parcela && lanc.forma === 'CRÉDITO PARCELADO' ? ` - Parcela ${parcela[1]}/${parcela[2]}` : '';
     const prefixoEstorno = estorno ? 'Estorno ' : '';
     const marketplace = ehMarketplace(chave);
+    // Parcelada sem parcela anterior lançada = compra nova: o nome de outra compra do mesmo lugar
+    // (ex.: "Livelo - TV") não serve; fica o nome do extrato para você dizer o que foi comprado
+    const compraParceladaNova = Boolean(sufixoParcela) && !estorno;
     const aplicar = (fonte, confianca, motivo) => {
       // Em marketplace o nome/tipo anteriores são só sugestão: cada compra é um produto diferente
       if (marketplace && confianca === 'certo') {
         confianca = 'sugestao';
         motivo = 'Compra em marketplace: confirme o que foi comprado';
+      }
+      if (compraParceladaNova) {
+        if (confianca === 'certo') confianca = 'sugestao';
+        motivo = `Compra parcelada nova${fonte.nome ? ` (já comprou aqui: "${fonte.nome}")` : ''}: dê o nome do que foi comprado`;
+        fonte = { ...fonte, nome: '' };
       }
       Object.assign(lanc, {
         destino: estorno ? 'DESPESA' : fonte.destino || lanc.destino,
@@ -276,6 +287,11 @@ export function criarClassificador({ regras = [], despesas = [], receitas = [], 
     if (regra) {
       lanc.regra = regra;
       lanc.perguntar = regra.perguntar;
+      const variadoNoHistorico = lanc.destino === 'DESPESA' && (historico.get(chave)?.nomes.size || 0) > 1;
+      if (variadoNoHistorico && !regra.perguntar) {
+        lanc.lugarVariado = true;
+        return aplicar({ ...regra, nome: '' }, 'sugestao', 'Você já comprou coisas diferentes aqui: dê o nome do que foi comprado');
+      }
       if (!regra.perguntar) return aplicar(regra, 'certo', 'Regra aprendida');
       // Lançamentos que sempre perguntam (compras que variam, reembolsos) têm um nome diferente a cada vez:
       // o nome fica o do extrato, nunca o dado da vez anterior
@@ -287,6 +303,12 @@ export function criarClassificador({ regras = [], despesas = [], receitas = [], 
     if (hist && hist.destino === lanc.destino) {
       const tipo = dominante(hist.tipos);
       const cat = dominante(hist.categorias);
+      // Lugar onde você já comprou coisas diferentes: o nome do extrato fica, e o painel pergunta o que foi comprado
+      if (hist.nomes.size > 1) {
+        lanc.lugarVariado = true;
+        const exemplos = [...new Set([...hist.nomes])].slice(0, 2).map((n) => `"${capitalizar(n.toLowerCase())}"`).join(', ');
+        return aplicar({ destino: hist.destino, nome: '', tipo: tipo.valor, categoria: cat.valor, recorrencia: dominante(hist.recorrencias).valor }, 'sugestao', `Você já comprou coisas diferentes aqui (${exemplos}…): dê o nome do que foi comprado`);
+      }
       const fonte = { destino: hist.destino, nome: hist.nome, tipo: tipo.valor, categoria: cat.valor, recorrencia: dominante(hist.recorrencias).valor };
       if (hist.n >= 2 && tipo.share >= 0.85) return aplicar(fonte, 'certo', `Igual a ${hist.n} lançamentos anteriores`);
       return aplicar(fonte, 'sugestao', `Parecido com "${hist.nome}" (${hist.n}x no histórico)`);
@@ -353,7 +375,8 @@ export function criarClassificador({ regras = [], despesas = [], receitas = [], 
   };
 }
 
-// Propaga a decisão do usuário para os demais lançamentos com a mesma descrição.
+// Propaga a decisão do usuário para os demais lançamentos com a mesma descrição: destino, tipo, categoria...
+// O NOME não é propagado: no mesmo lugar se compram coisas diferentes (ex.: Livelo - Pneus × Livelo - TV).
 export function propagarDecisao(lancamentos, modelo) {
   for (const l of lancamentos) {
     if (l === modelo || l.chave !== modelo.chave || l.confianca === 'certo' && l.motivo.startsWith('Continuação')) continue;
@@ -364,8 +387,6 @@ export function propagarDecisao(lancamentos, modelo) {
     if (modelo.ignorarSempre === undefined) delete l.ignorarSempre;
     else l.ignorarSempre = modelo.ignorarSempre;
     if (modelo.destino === 'RECEITA') l.titular = modelo.titular;
-    const sufixo = l.nome.match(RX_PARCELA);
-    l.nome = modelo.nome.replace(RX_PARCELA, '') + (sufixo ? ` - Parcela ${sufixo[1]}/${sufixo[2]}` : '');
     l.confianca = 'certo';
     l.motivo = 'Igual ao que você classificou acima';
   }
@@ -374,6 +395,14 @@ export function propagarDecisao(lancamentos, modelo) {
 // Regras que devem ser criadas/atualizadas a partir das decisões da importação.
 export function regrasAPartirDe(lancamentos) {
   const regras = new Map();
+  // Mesmo lugar com nomes diferentes nesta importação (ex.: Livelo - Pneus e Livelo - TV): compras variadas,
+  // então a regra não guarda nome e passa a perguntar sempre
+  const nomesPorLugar = new Map();
+  for (const l of lancamentos) {
+    if (l.destino !== 'DESPESA' || !l.chave || l.jaLancado || l.excluir) continue;
+    if (!nomesPorLugar.has(l.chave)) nomesPorLugar.set(l.chave, new Set());
+    nomesPorLugar.get(l.chave).add(rotulo(l.nome.replace(RX_PARCELA, '').replace(/^Estorno\s+/i, '')));
+  }
   for (const l of lancamentos) {
     if (!l.lembrar || !l.chave || l.jaLancado) continue;
     if (l.destino === 'IGNORAR' && l.ignorarSempre === false) continue; // ignorado só neste mês: não vira regra
@@ -383,7 +412,8 @@ export function regrasAPartirDe(lancamentos) {
     const mudou = anterior && (anterior.tipo !== l.tipo || anterior.destino !== l.destino);
     const marketplace = ehMarketplace(l.chave);
     // Se uma regra já usada várias vezes foi contrariada, o lançamento é ambíguo: passa a perguntar sempre.
-    const perguntar = marketplace || (l.perguntar !== undefined && l.editado ? l.perguntar : anterior ? anterior.perguntar || (mudou && anterior.usos >= 2) : false);
+    const variado = l.lugarVariado || (nomesPorLugar.get(l.chave)?.size || 0) > 1;
+    const perguntar = marketplace || variado || (l.perguntar !== undefined && l.editado ? l.perguntar : anterior ? anterior.perguntar || (mudou && anterior.usos >= 2) : false);
     regras.set(l.chave, {
       chave: l.chave,
       destino: l.destino,

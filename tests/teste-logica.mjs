@@ -125,6 +125,36 @@ teste('IDs estáveis entre leituras', () =>
   assert.deepEqual(lerExtrato(cartaoCSV, 'Nubank_2026-09.csv').transacoes.map((t) => t.id), cartao.transacoes.map((t) => t.id)));
 teste('chave do Pix usa só o nome', () => assert.equal(chaveDescricao(conta.transacoes[2].descricao), 'PRISCILLA SOUZA'));
 
+console.log('compras no mesmo lugar');
+{
+  const csv = 'date,title,amount\n2026-11-08,Livelo - NuPay,"50,00"\n2026-11-09,Livelo - NuPay,"80,00"';
+  teste('Renomear uma compra não renomeia as outras do mesmo lugar', () => {
+    const ls = criarClassificador({}).classificarExtrato(lerExtrato(csv, 'Nubank.csv'));
+    const original = ls[1].nome;
+    Object.assign(ls[0], { nome: 'Livelo - Pneus', tipo: 'CARRO', editado: true });
+    propagarDecisao(ls, ls[0]);
+    assert.equal(ls[1].nome, original);
+    assert.equal(ls[1].tipo, 'CARRO'); // o tipo continua sendo sugerido
+  });
+  teste('Nomes diferentes no mesmo lugar: regra pergunta sempre e não guarda nome', () => {
+    const ls = criarClassificador({}).classificarExtrato(lerExtrato(csv, 'Nubank.csv'));
+    Object.assign(ls[0], { nome: 'Livelo - Pneus', tipo: 'CARRO', editado: true });
+    Object.assign(ls[1], { nome: 'Livelo - Tv', tipo: 'CASA', editado: true });
+    const [r] = regrasAPartirDe(ls);
+    assert.equal(r.perguntar, true);
+    assert.equal(r.nome, '');
+  });
+  teste('Histórico com compras variadas: compra nova vem com o nome do extrato', () => {
+    const hist = [
+      { nome: 'Livelo - Tv', tipo: 'CASA', categoria: 'VARIÁVEL', recorrencia: 'EVENTUAL', descOriginal: 'Livelo - NuPay', mesRef: '2026-09', valor: 10 },
+      { nome: 'Livelo - Pneus', tipo: 'CARRO', categoria: 'VARIÁVEL', recorrencia: 'EVENTUAL', descOriginal: 'Livelo - NuPay', mesRef: '2026-10', valor: 10 },
+    ];
+    const [l] = criarClassificador({ despesas: hist }).classificarExtrato(lerExtrato(csv, 'Nubank.csv'));
+    assert.equal(l.confianca, 'sugestao');
+    assert.ok(!/Pneus|Tv/.test(l.nome), l.nome);
+  });
+}
+
 console.log('empréstimos');
 {
   const base = { id: 'E1', direcao: 'PEGUEI', pessoa: 'Joao', mesRef: '2026-01', valor: 1000, jurosTipo: 'NENHUM', juros: 0 };

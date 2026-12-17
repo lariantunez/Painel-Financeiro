@@ -513,6 +513,8 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
 .rotulo-formas { font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .aviso-arquivo { background: var(--warning-soft); border-radius: var(--radius-sm); padding: 8px 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .seg-formas button { display: inline-flex; align-items: center; gap: 2px; }
+.celula-banco { display: inline-flex; align-items: center; white-space: nowrap; }
+.celula-banco .selo-banco { min-width: 18px; height: 18px; font-size: 10px; }
 .selo-banco { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; margin-right: 6px; border-radius: 6px; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; flex: none; }
 .seg-formas { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .seg-formas button { padding: 6px 12px; }

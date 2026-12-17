@@ -37,6 +37,7 @@ const COLS_DESPESAS = [
   { id: 'categoria', rotulo: 'Categoria', classe: 'opc' },
   { id: 'recorrencia', rotulo: 'Recorrência', classe: 'opc' },
   { id: 'forma', rotulo: 'Forma', classe: 'opc opc-lg' },
+  { id: 'banco', rotulo: 'Banco', classe: 'opc opc-lg' },
   { id: 'parcela', rotulo: 'Parcela', classe: 'opc opc-lg' },
   { id: 'status', rotulo: 'Status', classe: 'opc' },
   { id: 'valor', rotulo: 'Valor', classe: 'num', desc: true },
@@ -48,6 +49,7 @@ const VALOR_DESPESA = {
   categoria: (d) => rotulo(d.categoria),
   recorrencia: (d) => d.recorrencia,
   forma: (d) => d.forma,
+  banco: (d) => rotulo(d.instituicao),
   parcela: (d) => (d.parcelas && d.parcelas !== '1/1' ? d.parcelas : ''),
   status: (d) => rotulo(d.status),
   valor: (d) => d.valor,
@@ -665,6 +667,8 @@ const SELOS_BANCO = {
   CAIXA: { cor: '#005CA9', texto: 'cx' },
   C6: { cor: '#242424', texto: 'C6' },
 };
+const nomeBanco = (b) => b.trim().charAt(0).toUpperCase() + b.trim().slice(1).toLowerCase();
+const BANCOS_PADRAO = ['NUBANK', 'BRADESCO', 'ITAÚ', 'PORTO'];
 function logoBanco(banco) {
   const s = SELOS_BANCO[rotulo(banco).replace(/[^A-Z0-9]/g, '')] || { cor: 'var(--accent)', texto: (banco || '?').charAt(0) };
   return `<span class="selo-banco" style="background:${s.cor}" title="${escapeHtml(banco)}" aria-hidden="true">${escapeHtml(s.texto)}</span>`;
@@ -857,7 +861,8 @@ function linhaDespesa(d, editavel) {
     <td>${celula('tipo', tipoDe(d), tipoDe(d), escapeHtml(tipoDe(d)))}</td>
     <td class="opc">${editavel ? seletor('categoria', d) : texto('categoria')}</td>
     <td class="opc">${editavel ? seletor('recorrencia', d) : texto('recorrencia')}</td>
-    <td class="text-2 opc opc-lg">${d.forma ? celula('forma', grupoDaDespesa(d).id, grupoDaDespesa(d).texto, escapeHtml(d.forma)) : ''}</td><td class="tab opc opc-lg">${escapeHtml(d.parcelas && d.parcelas !== '1/1' ? d.parcelas : '')}</td>
+    <td class="text-2 opc opc-lg">${d.forma ? celula('forma', grupoDaDespesa(d).id, grupoDaDespesa(d).texto, escapeHtml(d.forma)) : ''}</td>
+    <td class="text-2 opc opc-lg"><span class="celula-banco">${d.instituicao ? `${logoBanco(d.instituicao)}${escapeHtml(nomeBanco(d.instituicao))}` : ''}</span></td><td class="tab opc opc-lg">${escapeHtml(d.parcelas && d.parcelas !== '1/1' ? d.parcelas : '')}</td>
     <td class="opc">${editavel ? seletor('status', d) : statusBadge(d.status)}</td><td class="num">${moeda(d.valor)}</td>
     ${editavel ? `<td class="acao-linha"><button class="btn btn-ghost btn-icone btn-sm" data-editar="${d._linha}" aria-label="Editar ${escapeHtml(d.nome)}" title="Editar" aria-expanded="${editando === d._linha}">✎</button></td>` : ''}</tr>`;
 }
@@ -882,7 +887,7 @@ function linhaEmEdicao(d) {
     return `${atual ? '' : '<option value="">—</option>'}${SELETORES[campo].opcoes.map(([v, r]) => `<option value="${escapeHtml(v)}" ${rotulo(v) === atual ? 'selected' : ''}>${r}</option>`).join('')}`;
   };
   const alcance = iguais > 0
-    ? `<div class="edicao-alcance">Nome, tipo, forma, categoria e recorrência: este e mais <b>${iguais}</b> lançamento(s) igual(is). Valor e parcela: este${seguintes ? ` e os <b>${seguintes}</b> seguinte(s)` : ''}. Status: só este.
+    ? `<div class="edicao-alcance">Nome, tipo, forma, banco, categoria e recorrência: este e mais <b>${iguais}</b> lançamento(s) igual(is). Valor e parcela: este${seguintes ? ` e os <b>${seguintes}</b> seguinte(s)` : ''}. Status: só este.
         <label><input type="checkbox" id="edit-so"> Só neste lançamento</label></div>`
     : '';
   return `${linhaDespesa(d, true).replace('<tr>', '<tr class="em-edicao">')}
@@ -896,6 +901,7 @@ function linhaEmEdicao(d) {
         <label class="campo">Recorrência<select class="select select-sm" id="edit-recorrencia">${opcoes('recorrencia')}</select></label>
         <label class="campo">Status<select class="select select-sm" id="edit-status">${opcoes('status')}</select></label>
         <label class="campo">Forma<select class="select select-sm" id="edit-forma">${[...new Set([d.forma, ...FORMAS].filter(Boolean))].map((f) => `<option ${f === d.forma ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('')}</select></label>
+        <label class="campo">Banco<select class="select select-sm" id="edit-banco">${[...new Set([d.instituicao, ...valoresUsados(despesas, 'instituicao'), ...BANCOS_PADRAO].map((b) => (b || '').trim()).filter(Boolean))].map((b) => `<option value="${escapeHtml(b)}" ${b === d.instituicao ? 'selected' : ''}>${escapeHtml(nomeBanco(b))}</option>`).join('')}</select></label>
         <label class="campo" id="edit-parcela-campo" ${ehParcelada(d.forma, d) ? '' : 'hidden'}>Parcela<input class="input input-sm num" id="edit-parcela" placeholder="ex.: 3/10" value="${parcelaDaDespesa(d) && parcelaDaDespesa(d).n > 1 ? `${parcelaDaDespesa(d).k}/${parcelaDaDespesa(d).n}` : ''}">
           <span class="dica">Atual / total. Antecipou? Corrija aqui.</span></label>
       </div>
@@ -928,6 +934,7 @@ function ligarEdicao(el, t, linhas) {
     const recorrencia = $('#edit-recorrencia', el).value;
     const status = $('#edit-status', el).value;
     const forma = $('#edit-forma', el).value;
+    const banco = $('#edit-banco', el).value;
     const textoParcela = $('#edit-parcela', el).value.trim();
     const parcela = lerParcela(textoParcela);
     const parcelaAtual = parcelaDaDespesa(d);
@@ -939,6 +946,7 @@ function ligarEdicao(el, t, linhas) {
     const so = $('#edit-so', el)?.checked;
     const mudou = {
       forma: forma && forma !== d.forma,
+      banco: banco && rotulo(banco) !== rotulo(d.instituicao),
       parcela: Boolean(parcela) && ehParcelada(forma, d) && (!parcelaAtual || parcela.k !== parcelaAtual.k || parcela.n !== parcelaAtual.n),
       nome: nome && nome !== d.nome,
       tipo: tipo && tipo !== d.tipo,
@@ -966,6 +974,7 @@ function ligarEdicao(el, t, linhas) {
       if (mudou.categoria && rotulo(categoria) !== rotulo(x.categoria)) campos(x).CATEGORIA = categoria;
       if (mudou.recorrencia && recorrencia !== x.recorrencia) campos(x).RECORRENCIA = recorrencia;
       if (mudou.forma && forma !== x.forma) campos(x).FORMA_DE_PGTO = forma;
+      if (mudou.banco && rotulo(banco) !== rotulo(x.instituicao)) campos(x).INSTITUICAO_FINANCEIRA = banco;
     }
     if (mudou.valor) for (const x of seguintes) if (Math.abs(x.valor - valor) > 0.004) campos(x).VALOR = valor;
     // Parcela (ex.: parcelas antecipadas): este e os seguintes andam o mesmo tanto; o nome leva "- Parcela k/n"
@@ -1003,6 +1012,7 @@ function ligarEdicao(el, t, linhas) {
           recorrencia: c.RECORRENCIA || x.recorrencia,
           status: c.STATUS || x.status,
           forma: c.FORMA_DE_PGTO || x.forma,
+          instituicao: c.INSTITUICAO_FINANCEIRA || x.instituicao,
           parcelas: c.PARCELAS || x.parcelas,
         });
       }

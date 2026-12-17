@@ -305,14 +305,17 @@ export function grupoForma(forma) {
   if (f.includes('BOLETO')) return 'BOLETO';
   return 'OUTROS';
 }
-// { id, texto, ordem } do grupo da despesa: "CREDITO NUBANK" → "Crédito Nubank"
+// { id, texto, curto, banco, ordem } do grupo da despesa. Crédito e débito/Pix saem por banco:
+// id "CREDITO NUBANK", texto "Crédito Nubank" (filtro), curto "Crédito" (botão, ao lado do logo do banco)
 export function grupoDaDespesa(d) {
   const g = grupoForma(d.forma);
-  if (g === 'CREDITO') {
+  if (g === 'CREDITO' || g === 'DEBITO_PIX') {
     const banco = rotulo(d.instituicao);
-    return { id: `CREDITO ${banco}`.trim(), texto: banco ? `Crédito ${banco.charAt(0)}${banco.slice(1).toLowerCase()}` : 'Crédito', ordem: 0 };
+    const curto = g === 'CREDITO' ? 'Crédito' : 'Débito';
+    const nomeBanco = banco ? ` ${banco.charAt(0)}${banco.slice(1).toLowerCase()}` : '';
+    return { id: `${g} ${banco}`.trim(), texto: `${g === 'CREDITO' ? 'Crédito' : 'Débito e Pix'}${nomeBanco}`, curto, banco, ordem: g === 'CREDITO' ? 0 : 1 };
   }
-  return { id: g, texto: GRUPOS_FIXOS[g], ordem: Object.keys(GRUPOS_FIXOS).indexOf(g) + 1 };
+  return { id: g, texto: GRUPOS_FIXOS[g], curto: GRUPOS_FIXOS[g], banco: '', ordem: Object.keys(GRUPOS_FIXOS).indexOf(g) + 1 };
 }
 
 const ehParcelado = (d) => rotulo(d.forma).includes('PARCELADO') && (parseParcela(d.parcelas)?.n || 0) > 1;

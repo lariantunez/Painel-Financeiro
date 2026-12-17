@@ -653,8 +653,22 @@ function renderAPagar(el, lista, mes, app) {
 
 // Composição das despesas do mês: valor fixo × variável e conta mensal × gasto eventual
 // Filtro por forma de pagamento (crédito, débito, Pix...): mostra só as formas usadas no período, com o total de cada uma
-// Crédito aparece por cartão (Crédito Nubank, Crédito Porto), cada um batendo com a sua fatura; débito e Pix juntos
-const ICONE_CARTAO = '<svg class="icone-cartao" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2.5 9.5h19" stroke="currentColor" stroke-width="2.4"/><path d="M6 15h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+// Crédito aparece por cartão (logo do banco + "Crédito"), cada um batendo com a sua fatura; débito e Pix juntos ("Débito")
+// Selo de cada banco: cor da marca + letra(s); banco desconhecido usa a cor de destaque do painel com a inicial
+const SELOS_BANCO = {
+  NUBANK: { cor: '#820AD1', texto: 'nu' },
+  PORTO: { cor: '#0046C0', texto: 'P' },
+  BRADESCO: { cor: '#CC092F', texto: 'b' },
+  ITAU: { cor: '#EC7000', texto: 'it' },
+  INTER: { cor: '#FF7A00', texto: 'in' },
+  SANTANDER: { cor: '#EC0000', texto: 'S' },
+  CAIXA: { cor: '#005CA9', texto: 'cx' },
+  C6: { cor: '#242424', texto: 'C6' },
+};
+function logoBanco(banco) {
+  const s = SELOS_BANCO[rotulo(banco).replace(/[^A-Z0-9]/g, '')] || { cor: 'var(--accent)', texto: (banco || '?').charAt(0) };
+  return `<span class="selo-banco" style="background:${s.cor}" title="${escapeHtml(banco)}" aria-hidden="true">${escapeHtml(s.texto)}</span>`;
+}
 function barraFormas(despesas) {
   const grupos = new Map();
   for (const d of despesas) {
@@ -669,7 +683,7 @@ function barraFormas(despesas) {
   if (ativo && !grupos.has(ativo)) lista.push({ id: ativo, texto: filtrosAtuais.forma.texto, total: 0, ordem: 9 });
   if (!lista.length) return '';
   const botao = (g) =>
-    `<button class="${g.id === ativo ? 'ativo' : ''}" ${filtravel('forma', g.id, g.texto)} aria-pressed="${g.id === ativo}">${g.id.startsWith('CREDITO') ? ICONE_CARTAO : ''}${escapeHtml(g.texto)} <span class="num">${moeda(g.total)}</span></button>`;
+    `<button class="${g.id === ativo ? 'ativo' : ''}" ${filtravel('forma', g.id, g.texto)} aria-pressed="${g.id === ativo}" aria-label="${escapeHtml(g.texto)}">${g.banco ? logoBanco(g.banco) : ''}${escapeHtml(g.curto || g.texto)} <span class="num">${moeda(g.total)}</span></button>`;
   return `<div class="barra-formas"><span class="rotulo-formas">Gastos no</span>
     <div class="seg seg-formas"><button class="${ativo ? '' : 'ativo'}" ${ativo ? 'data-tirar="forma"' : ''} aria-pressed="${!ativo}">Todos</button>${lista.map(botao).join('')}</div></div>`;
 }

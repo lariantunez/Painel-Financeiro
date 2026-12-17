@@ -210,6 +210,17 @@ function avisosArquivo(a) {
     ? `<div class="small text-2" style="grid-column:1/-1">Vai para ${meses.length === 1 ? `<b>${nomes}</b>` : meses.map(([m, n]) => `<b>${nomeMes(m)}</b> (${n})`).join(', ')}${a.origem === 'cartao' ? ' · cartão fecha dia 7: compras do dia 1 ao 6 contam no mês anterior' : ' · pela data de cada movimentação'}</div>`
     : '';
   const avisos = [];
+  // arquivo igual a outro da lista (adicionado antes desta verificação existir)
+  const assinatura = (x) => x.extrato.transacoes.map((t) => t.id).sort().join('|');
+  const anterior = imp.arquivos.slice(0, imp.arquivos.indexOf(a)).find((x) => !x.erro && assinatura(x) === assinatura(a));
+  if (anterior) avisos.push(`Este arquivo é <b>igual a “${escapeHtml(anterior.nome)}”</b> (mesmo conteúdo). As movimentações não entram em dobro, mas é melhor remover um deles.`);
+  // nome do arquivo diz uma coisa e o conteúdo é outra (ex.: "débito" que é a fatura do cartão)
+  const nome = rotulo(a.nome);
+  if (a.origem === 'cartao' && /DEBITO|EXTRATO|CONTA/.test(nome) && !/CREDITO|FATURA|CARTAO/.test(nome)) {
+    avisos.push('O nome do arquivo fala em débito/conta, mas o conteúdo é de <b>fatura do cartão</b>. Confira se baixou o arquivo certo.');
+  } else if (a.origem === 'conta' && /CREDITO|FATURA|CARTAO/.test(nome) && !/DEBITO|EXTRATO|CONTA/.test(nome)) {
+    avisos.push('O nome do arquivo fala em crédito/fatura, mas o conteúdo é de <b>extrato da conta</b>. Confira se baixou o arquivo certo.');
+  }
   if (a.total && a.jaLancados === a.total) {
     avisos.push(`Todas as ${a.total} movimentações deste arquivo já estão na planilha: parece um arquivo que já foi importado${nomes ? ` (é de ${nomes})` : ''}. Confira se baixou o arquivo certo no banco.`);
   }
@@ -247,6 +258,13 @@ async function adicionarArquivos(arquivos, app) {
       const texto = decodificar(await f.arrayBuffer());
       const extrato = lerExtrato(texto, f.name);
       if (!extrato.transacoes.length) throw new Error('Nenhuma movimentação encontrada no arquivo.');
+      // mesmo conteúdo de um arquivo já adicionado (ex.: a fatura salva com outro nome): entraria tudo em dobro
+      const assinatura = extrato.transacoes.map((t) => t.id).sort().join('|');
+      const igual = imp.arquivos.find((a) => !a.erro && a.extrato.transacoes.map((t) => t.id).sort().join('|') === assinatura);
+      if (igual) {
+        toast(`“${f.name}” tem exatamente o mesmo conteúdo de “${igual.nome}” — não foi adicionado`, 'erro', 9000);
+        continue;
+      }
       // o banco/cartão é sempre perguntado: a detecção pelo arquivo só aparece como dica ("parece ser")
       imp.arquivos.push({ nome: f.name, tamanho: f.size, extrato, origem: extrato.origem, instituicao: '', detectado: extrato.instituicao || '' });
     } catch (e) {
@@ -282,6 +300,8 @@ function reclassificar(app, { redesenhar = true } = {}) {
     a.jaLancados = relevantes.filter((l) => l.jaLancado).length;
     a.total = relevantes.length;
     for (const l of lista) {
+      // a mesma movimentação em dois arquivos (períodos que se sobrepõem): entra uma vez só
+      if (imp.lancamentos.some((x) => x.id === l.id)) continue;
       const editado = editados.get(l.id);
       // o que você editou fica; mas se a linha já entrou na planilha nesse meio-tempo, ela é marcada como já lançada
       if (editado) editado.jaLancado = l.jaLancado;

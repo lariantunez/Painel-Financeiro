@@ -168,7 +168,14 @@ function anexar_(aba, linhas) {
   const ultima = ultimaLinhaComDados_(aba);
   const existentes = new Set(ultima > 1 ? aba.getRange(2, iId + 1, ultima - 1, 1).getValues().map((x) => String(x[0])) : []);
 
-  const novas = linhas.filter((l) => !l.ID_IMPORTACAO || !existentes.has(String(l.ID_IMPORTACAO)));
+  // sem ID: sempre entra; com ID: só se ainda não está na aba nem repetido neste mesmo envio
+  const novas = linhas.filter((l) => {
+    if (!l.ID_IMPORTACAO) return true;
+    const id = String(l.ID_IMPORTACAO);
+    if (existentes.has(id)) return false;
+    existentes.add(id);
+    return true;
+  });
   if (!novas.length) return { ids: [], duplicadas: linhas.length };
 
   // Linha de referência: herda formatação, listas suspensas e o tipo de dado (data x texto) de cada coluna
